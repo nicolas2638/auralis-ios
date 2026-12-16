@@ -58,7 +58,8 @@ struct OnlineList:Identifiable{
 }
 struct Explore:View{
     @EnvironmentObject var lib:Library
-    @State var q="",msg=""
+    @State var q=""
+    @State var msg=""
     @State var provider=0
     @State var results=[Song]()
     @State var online=[OnlineList]()

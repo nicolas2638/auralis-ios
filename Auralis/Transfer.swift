@@ -4,9 +4,8 @@ import Security
 import VisionKit
 import AVFoundation
 
-struct Entry:Decodable,Identifiable {
+struct Entry:Decodable {
     let ID:Int,Name:String,Group:String,Size:Int64,Hash:String
-    var id:Int{ID}
 }
 final class Computer:NSObject,URLSessionDelegate,URLSessionTaskDelegate,@unchecked Sendable{
     let base:URL,pin:String,token:String

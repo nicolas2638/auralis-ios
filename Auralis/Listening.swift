@@ -132,7 +132,7 @@ struct Lyrics:View{
                     if let song=p.current{
                         Text(song.display).font(.title2.bold())
                         if lines.isEmpty{
-                            Text(status.isEmpty ? "Aucune parole intégrée. La recherche envoie le titre, l’artiste et la durée à LRCLIB.":status).foregroundStyle(.secondary)
+                            Text(status.isEmpty ? "Aucune parole intégrée. La recherche envoie le titre et l’artiste à LRCLIB.":status).foregroundStyle(.secondary)
                             Button("Chercher sur LRCLIB"){Task{await find(song)}}.disabled(status=="Recherche…")
                         }
                         ForEach(lines){l in

@@ -6,7 +6,9 @@ import FoundationModels
 struct Playlists:View{
     @EnvironmentObject var lib:Library
     @AppStorage("hidden") var hidden=""
-    @State var q="",kind="Toutes",name=""
+    @State var q=""
+    @State var kind="Toutes"
+    @State var name=""
     @State var create=false
     var rows:[Playlist]{
         lib.db.playlists.filter{p in
@@ -48,8 +50,11 @@ struct Detail:View{
     @EnvironmentObject var lib:Library
     @Environment(\.dismiss) var dismiss
     var initial:Playlist
-    @State var name="",q=""
-    @State var naming=false,deleting=false,adding=false
+    @State var name=""
+    @State var q=""
+    @State var naming=false
+    @State var deleting=false
+    @State var adding=false
     @AppStorage("hidden") var hidden=""
     var p:Playlist{lib.db.playlists.first{$0.id==initial.id} ?? initial}
     var isMix:Bool{initial.id.hasPrefix("mix/")}
@@ -119,7 +124,8 @@ struct AddSongs:View{
 }
 struct Artists:View{
     @EnvironmentObject var lib:Library
-    @State var albums=false,q=""
+    @State var albums=false
+    @State var q=""
     var body:some View{
         let groups=Dictionary(grouping:lib.available){t in albums ? t.album:t.artist}
         List{
@@ -143,9 +149,12 @@ struct History:View{
 }
 struct ForYou:View{
     @EnvironmentObject var lib:Library
-    @State var q="",name="",note=""
+    @State var q=""
+    @State var name=""
+    @State var note=""
     @State var ids=[String]()
-    @State var saving=false,pending=false
+    @State var saving=false
+    @State var pending=false
     @State var model=0
     @AppStorage("hidden") var hidden=""
     var body:some View{

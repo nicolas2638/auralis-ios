@@ -55,7 +55,8 @@ struct Home:View{
     @EnvironmentObject var lib:Library
     @State var mode:ImportMode = .music
     @State var importing=false
-    @State var q="",filter=0
+    @State var q=""
+    @State var filter=0
     @State var sort=0
     var types:[UTType]{switch mode{case .music:return [.audio,.mp3,.mpeg4Audio];case .directory:return [.folder];case .backup:return [.data]}}
     var rows:[Song]{
