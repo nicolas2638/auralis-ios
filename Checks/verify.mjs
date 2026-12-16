@@ -26,3 +26,6 @@ assert.throws(()=>merge(empty,[],{}));
 assert.equal(c.AuralisAutomix.plan({duration:100,bpm:120},{duration:160,bpm:120}).seconds,8);
 assert(c.AuralisAutomix.plan({duration:4},{}).seconds<=1);
 console.log('OK · Import audio / state / perso / Lyra, doublons, liens, mixes, FR-IT et Automix');
+const own={auralisVersion:3,automix:false,tracks:[meta],playlists:[{kind:'Perso',id:'u',name:'Test',trackIds:['a']}]};
+assert.deepEqual(merge(empty,[],own,own).playlists,own.playlists);
+assert(merge(empty,[],{playlists:[{id:'p',name:'Lyra',entries:[{title:'Test',appleMusic:{id:'34567',albumId:'1234'}}]}]}).tracks[0].link.endsWith('1234?i=34567'));

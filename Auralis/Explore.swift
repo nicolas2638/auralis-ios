@@ -26,6 +26,7 @@ enum Catalog {
               row["stream_conditions"] == nil || row["stream_conditions"] is NSNull, (row["allowed_api_keys"] as? [String] ?? []).isEmpty,
               let id=row["id"] as? String,let title=row["title"] as? String,let artist=(row["user"] as? Row)?["name"] as? String else{return nil}
         var t=Song(id:"audius:"+id,title:title,artist:artist,genre:row["genre"] as? String ?? "",duration:row["duration"] as? Double ?? 0)
+        t.downloadAllowed=(row["is_downloadable"] as? Bool==true && (row["access"] as? Row)?["download"] as? Bool==true && row["is_download_gated"] as? Bool != true && (row["download_conditions"]==nil || row["download_conditions"] is NSNull))
         if let path=row["permalink"] as? String,path.hasPrefix("/"){t.link="https://audius.co"+path}
         return t.stream==nil ? nil:t
     }
@@ -34,12 +35,13 @@ enum Catalog {
         return rows.compactMap{row -> Song? in
             guard let title=row["title"] as? String,let artist=row["creator"] as? String,let source=row["foreign_landing_url"] as? String,let page=URLComponents(string:source),page.scheme=="https",
                   let license=row["license"] as? String,["cc0","pdm","by","by-sa"].contains(license),row["mature"] as? Bool==false,
-                  let media=row["url"] as? String,let file=URLComponents(string:media),file.scheme=="https" else{return nil}
+                  let licenseURL=row["license_url"] as? String,URL(string:licenseURL)?.host=="creativecommons.org",licenseURL.hasPrefix("https://"),let media=row["url"] as? String,let file=URLComponents(string:media),file.scheme=="https" else{return nil}
             var t=Song(id:"",title:title,artist:artist,album:"CC "+license.uppercased(),duration:(row["duration"] as? Double ?? 0)/1000,link:source)
+            t.licenseLink=licenseURL
             if page.host=="www.jamendo.com",file.host=="prod-1.storage.jamendo.com",let id=file.queryItems?.first(where:{$0.name=="trackid"})?.value,page.path.hasPrefix("/track/"+id){
                 t.id="jamendo:jm-"+id
             }else if page.host=="commons.wikimedia.org",file.host=="upload.wikimedia.org",file.path.hasPrefix("/wikipedia/commons/"),let id=page.queryItems?.first(where:{$0.name=="curid"})?.value,Int(id) != nil{
-                t.id="commons:wm-"+id;t.media=media
+                t.id="commons:wm-"+id;t.media=media;t.downloadAllowed=true
             }
             return t.stream==nil ? nil:t
         }
@@ -156,6 +158,38 @@ struct OnlineDetail:View {
         }.navigationTitle(item.name).task{
             do{items=try await Catalog.audius("playlists/"+item.id+"/tracks",q:"").compactMap{Catalog.track($0)};msg="Aucun titre disponible."}
             catch{msg=error.localizedDescription}
+        }
+    }
+}
+
+extension Library {
+    func download(_ t:Song){
+        guard let url=t.download,!busy else{return}
+        status="Téléchargement de "+t.display;stop=false
+        Task{
+            defer {status="";refresh()}
+            do{
+                let (file,response)=try await URLSession.shared.download(from:url)
+                defer{try? FileManager.default.removeItem(at:file)}
+                guard !stop else{return}
+                guard (response as? HTTPURLResponse)?.statusCode==200,response.url?.scheme=="https",
+                      let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size>100,size<200*1024*1024 else{throw Message("Fichier indisponible ou trop volumineux.")}
+                let formats=["audio/mpeg":"mp3","audio/mp4":"m4a","audio/flac":"flac","audio/wav":"wav","audio/x-wav":"wav","audio/aac":"aac"]
+                let ext=formats[response.mimeType ?? ""] ?? ((response.suggestedFilename ?? "") as NSString).pathExtension.lowercased()
+                guard FileImport.formats.contains(ext) else{throw Message("Format non pris en charge sur cet iPhone.")}
+                var local=try await Task.detached{
+                    try FileImport.scan(file,name:"Audio."+ext,group:nil)
+                }.value
+                guard local.duration>0 else{throw Message("Le service n’a pas fourni d’audio lisible.")}
+                local.title=t.title;local.artist=t.artist;local.album=t.album;local.genre=t.genre
+                local.link=t.link;local.licenseLink=t.licenseLink
+                let existing=song(t.id)
+                local.favorite=existing?.favorite ?? t.favorite
+                try merge([local])
+                if let missing=song(t.id),missing.file==nil{replace(missing,with:local)}
+                if let i=index[local.id],!db.tracks[i].aliases.contains(t.id){db.tracks[i].aliases.append(t.id);save(false)}
+                notice=t.display+" est disponible hors ligne."
+            }catch{notice=error.localizedDescription}
         }
     }
 }

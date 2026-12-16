@@ -11,6 +11,14 @@ struct Song: Codable, Identifiable, Hashable {
     var favorite = false
     var file: String?, cover: String?, lyrics: String?, group: String?, link: String?
     var media:String?
+    var downloadAllowed:Bool?
+    var licenseLink:String?
+    var download:URL?{
+        guard file==nil,downloadAllowed==true,let stream else{return nil}
+        if id.hasPrefix("commons:wm-"){return stream}
+        if id.hasPrefix("audius:"){return URL(string:"https://api.audius.co/v1/tracks/"+String(id.dropFirst(7))+"/download?app_name=Auralis")}
+        return nil
+    }
     var aliases: [String] = []
     var display: String { title.isEmpty ? "Titre à retrouver · " + String(id.prefix(8)) : title }
     var subtitle: String {
@@ -137,6 +145,7 @@ enum FileImport {
     @Published var status=""
     @Published var notice:String?
     @Published var pc:Computer?
+    @Published var exportNames=[String]()
     @Published var remote:[Entry]=[]
     @Published var stop=false
     var index=[String:Int]()
@@ -201,13 +210,7 @@ enum FileImport {
         index=Dictionary(db.tracks.enumerated().map{($0.element.id,$0.offset)},uniquingKeysWith:{a,_ in a})
         player.automix=db.automix
     }
-    func loadFiles(_ roots:[URL],legacy:Bool=false){
-        guard !busy,!roots.isEmpty else{return}
-        status="Préparation…";stop=false
-        Task {
-            let scoped=roots.filter{$0.startAccessingSecurityScopedResource()}
-            defer {scoped.forEach{$0.stopAccessingSecurityScopedResource()};status="";refresh()}
-            let inputs=await Task.detached(priority:.userInitiated){()->[(URL,String?)] in
+    nonisolated static func enumerate(_ roots:[URL])->[(URL,String?)]{
                 var files=[(URL,String?)]()
                 for url in roots{
                     if (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
@@ -221,7 +224,14 @@ enum FileImport {
                     }else{files.append((url,nil))}
                 }
                 return files.sorted{$0.0.path.localizedStandardCompare($1.0.path) == .orderedAscending}
-            }.value
+    }
+    func loadFiles(_ roots:[URL],legacy:Bool=false){
+        guard !busy,!roots.isEmpty else{return}
+        status="Préparation…";stop=false
+        Task {
+            let scoped=roots.filter{$0.startAccessingSecurityScopedResource()}
+            defer {scoped.forEach{$0.stopAccessingSecurityScopedResource()};status="";refresh()}
+            let inputs=await Task.detached(priority:.userInitiated){Library.enumerate(roots)}.value
             var batch=[Song](),errors=0,last=""
             for (i,pair) in inputs.enumerated(){
                 if stop{break}

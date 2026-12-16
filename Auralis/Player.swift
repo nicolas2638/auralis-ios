@@ -103,7 +103,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
                 local?.volume=0
             } else {audio?.stop()}
             network?.pause();network=stream;audio=local
-            position=n;current=song;elapsed=0;duration=local?.duration ?? song.duration
+            issue=nil;position=n;current=song;elapsed=0;duration=local?.duration ?? song.duration
             artwork=nil;bpm=song.bpm;fade=0
             tracker=js.evaluateScript("AuralisAutomix.createBeatTracker()")
             if let cover=song.cover,let art=UIImage(contentsOfFile:Library.storage.appendingPathComponent(cover).path){

@@ -20,7 +20,10 @@ function unpack(raw) {
     const id=provider==='library'||rawId.startsWith(provider+':')?rawId:provider+':'+rawId;
     const previous=tracks.get(id);
     if(!previous||(!previous.title&&v.title)){
-      let url=clean(ref.sourceUrl||v.sourceUrl);
+      let url=clean(ref.sourceUrl||v.sourceUrl||v.link);
+      if(/^\d{1,15}$/.test(v.appleMusic?.id)&&/^\d{1,15}$/.test(v.appleMusic?.albumId)){
+        url='https://music.apple.com/be/album/'+v.appleMusic.albumId+'?i='+v.appleMusic.id;
+      }
       const video=clean(ref.officialVideoId)||(provider==='youtube'?rawId.replace(/^youtube:/,''):'');
       if(/^[\w-]{11}$/.test(video))url='https://www.youtube.com/watch?v='+video;
       if(!/^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|audius\.co|soundcloud\.com|music\.apple\.com|spotify\.com|jamendo\.com|wikimedia\.org)\//i.test(url)) url='';
@@ -33,13 +36,14 @@ function unpack(raw) {
   arr(obj.tracks).forEach(t=>read(t,''));
   for(const [i,p] of arr(obj.playlists).entries()){
     if(!p||p.deleted||!clean(p.name||p.title))continue;
-    const kind=p.entries||p.items?'Lyra':p.tracks?'Perso':p.fromFolder?'Dossier':'Site';
-    const id='import/'+kind+'/'+(clean(p.id||p.sourceId).replace(/^lyra-/,'')||i+'-'+clean(p.name));
+    const native=obj.auralisVersion===3 && typeof p.id==='string' && p.id && !p.id.startsWith('mix/');
+    const kind=native?clean(p.kind)||'Perso':p.entries||p.items?'Lyra':p.tracks?'Perso':p.fromFolder?'Dossier':'Site';
+    const id=native?clean(p.id):'import/'+kind+'/'+(clean(p.id||p.sourceId).replace(/^lyra-/,'')||i+'-'+clean(p.name));
     const entries=[p.entries,p.items,p.tracks,p.trackIds].find(x=>arr(x).length)||[];
     const trackIds=entries.map((v,k)=>read(v,id+'/'+k)).filter(Boolean);
     playlists.push({id,name:clean(p.name||p.title),kind,trackIds});
   }
-  return {tracks:[...tracks.values()],playlists,automix:typeof obj.settings?.automix==='boolean'?obj.settings.automix:undefined};
+  return {tracks:[...tracks.values()],playlists,automix:obj.auralisVersion===3&&typeof obj.automix==='boolean'?obj.automix:typeof obj.settings?.automix==='boolean'?obj.settings.automix:undefined};
 }
 // File paths originate exclusively in the app. A JSON export can only describe references.
 function merge(raw) {
@@ -140,13 +144,14 @@ function recommend(raw){
     if(year&&y!==year)continue;
     if(artists.size&&!artists.has(normalizeText(t.artist)))continue;
     let score=t.favorite?0.25:0;
+    const hintMatches=extra.filter(w=>bag.has(w)).length;
     for(const [pattern,synonyms] of chosen) {
       const match=words(pattern+' '+synonyms).some(w=>bag.has(w));
-      if((pattern.startsWith('italien')||pattern.startsWith('francais'))&&!match){score=-1000;break}
+      if((pattern.startsWith('italien')||pattern.startsWith('francais'))&&!match&&!hintMatches){score=-1000;break}
       if(match)score+=5;
     }
     if(score<0)continue;
-    score+=tokens.filter(w=>bag.has(w)).length*4+extra.filter(w=>bag.has(w)).length*2;
+    score+=tokens.filter(w=>bag.has(w)).length*4+hintMatches*2;
     if(score<1&&!fav&&!decade&&!year&&(chosen.length||tokens.length>0))continue;
     result.push({id:t.id,score:score+Math.random()*.2});
   }

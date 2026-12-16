@@ -140,7 +140,7 @@ struct Preferences:View{
                 Button("Réafficher les playlists et mixes masqués"){hidden=""}.disabled(hidden.isEmpty)
                 NavigationLink("Artistes et albums"){Artists()}
                 NavigationLink("Écoutes récentes"){History()}
-                if let data=try? JSONEncoder().encode(lib.db),let url=exportURL(data){
+                if let url=exportURL(){
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
@@ -149,7 +149,13 @@ struct Preferences:View{
             }
         }.navigationTitle("Réglages")
     }
-    func exportURL(_ data:Data)->URL?{
+    func exportURL()->URL?{
+        struct Export:Encodable {var auralisVersion=3;let playlists:[Playlist];let tracks:[Song];let automix:Bool}
+        let tracks=lib.db.tracks.map{t -> Song in
+            var copy=t;copy.file=nil;copy.cover=nil;copy.lyrics=nil;copy.group=nil;copy.aliases=[];copy.media=nil
+            return copy
+        }
+        guard let data=try? JSONEncoder().encode(Export(playlists:lib.db.playlists,tracks:tracks,automix:lib.db.automix)) else{return nil}
         let url=FileManager.default.temporaryDirectory.appendingPathComponent("Auralis-listes.json")
         do{try data.write(to:url,options:.atomic);return url}catch{return nil}
     }
@@ -224,6 +230,8 @@ struct SongRow:View{
                     Button("Nouvelle playlist"){name="";creating=true}
                     ForEach(lib.db.playlists){p in Button(p.name){lib.attach(t,to:p)}}
                 }
+                if t.download != nil {Button("Garder hors ligne"){lib.download(t)}.disabled(lib.busy)}
+                if let license=t.licenseLink,let url=URL(string:license){Link("Licence · "+t.album,destination:url)}
                 if t.file==nil {Button("Associer un MP3"){lib.remember(t);relink=true}}
                 if let url=URL(string:t.link ?? ""),url.scheme=="https"{Link("Ouvrir la source",destination:url)}
                 if let url=t.localURL{ShareLink(item:url){Text("Partager le fichier")}}

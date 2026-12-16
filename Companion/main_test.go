@@ -17,3 +17,19 @@ func TestTransfer(t *testing.T){
  if w.Code!=c.code{t.Fatal(c,w.Code)}
  }
 }
+func TestExports(t *testing.T){
+ dir:=t.TempDir()
+ os.WriteFile(filepath.Join(dir,"state.json"),[]byte("{\"tracks\":[]}"),0600)
+ os.WriteFile(filepath.Join(dir,"custom-playlists.json"),[]byte("<html>sign in</html>"),0600)
+ os.WriteFile(filepath.Join(dir,"other.json"),[]byte("{\"tracks\":[]}"),0600)
+ exports:=readExports(dir)
+ if len(exports)!=1 || exports["state.json"]==nil{t.Fatal("Expected a single JSON library")}
+ _,subnet,_:=net.ParseCIDR("192.168.1.0/24")
+ idx:=Index{exports:exports,subnet:subnet,token:"123"}
+ for _,p:=range []string{"/exports","/exports/state.json","/exports/other.json","/exports/../state.json"}{
+  r:=httptest.NewRequest("GET",p,nil);r.RemoteAddr="192.168.1.2:9000";r.Header.Set("Authorization","Bearer 123")
+  w:=httptest.NewRecorder();idx.ServeHTTP(w,r)
+  want:=200;if p!="/exports"&&p!="/exports/state.json"{want=404}
+  if w.Code!=want{t.Fatal(p,w.Code)}
+ }
+}

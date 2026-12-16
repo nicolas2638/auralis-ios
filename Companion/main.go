@@ -28,7 +28,22 @@ import (
 )
 
 type Entry struct { ID int; Name string; Group string; Size int64; Hash string }
-type Index struct {root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool}
+type Index struct {exports map[string][]byte;root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool}
+// Only two explicit JSON exports beside the launcher are eligible. No filesystem paths from the phone.
+func readExports(dir string) map[string][]byte{
+ exports:=make(map[string][]byte)
+ for _,name:=range []string{"state.json","custom-playlists.json"}{
+    path:=filepath.Join(dir,name)
+    st,err:=os.Lstat(path)
+    if err!=nil||!st.Mode().IsRegular()||st.Size()>32*1024*1024{continue}
+    data,err:=os.ReadFile(path);if err!=nil{continue}
+    data=bytes.TrimPrefix(data,[]byte{0xef,0xbb,0xbf})
+    var shape struct{Tracks []json.RawMessage;Playlists []json.RawMessage}
+    if json.Unmarshal(data,&shape)!=nil||shape.Tracks==nil&&shape.Playlists==nil{continue}
+    exports[name]=data
+ }
+ return exports
+}
 func (idx *Index)scan()error{
  return fs.WalkDir(idx.root.FS(),".",func(path string,d fs.DirEntry,err error)error{
   if err!=nil {if path=="."{return err};return nil}
@@ -55,6 +70,13 @@ func (idx *Index)ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  if r.Method=="POST"&&r.URL.Path=="/mix"&&idx.ai{assistant(w,r);return}
  if r.Method!="GET"{http.Error(w,"Lecture seule",405);return}
+ if r.URL.Path=="/exports"{
+  names:=[]string{};for _,name:=range []string{"state.json","custom-playlists.json"}{if _,ok:=idx.exports[name];ok{names=append(names,name)}}
+  w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(names);return
+ }
+ if data,ok:=idx.exports[strings.TrimPrefix(r.URL.Path,"/exports/")];ok&&strings.HasPrefix(r.URL.Path,"/exports/"){
+  w.Header().Set("Content-Type","application/json");w.Write(data);return
+ }
  if r.URL.Path=="/list"{w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(idx.entries);return}
  if strings.HasPrefix(r.URL.Path,"/file/"){
   n,err:=strconv.Atoi(strings.TrimPrefix(r.URL.Path,"/file/"))
@@ -104,7 +126,11 @@ func run()error{
  idx:=&Index{root:root,token:hex.EncodeToString(token),subnet:subnet,ai:len(os.Args)>2&&os.Args[2]=="--ollama",entries:[]Entry{}}
  fmt.Println("AURALIS    /    Lecture seule\nDossier :",dir,"\nPreparation de la liste...")
  if err=idx.scan();err!=nil{return err}
- if len(idx.paths)==0{return fmt.Errorf("aucun fichier musical trouve")}
+ if len(os.Args)>3&&os.Args[3]=="--exports"{
+  if exe,e:=os.Executable();e==nil{idx.exports=readExports(filepath.Dir(exe))}
+  fmt.Printf("%d export(s) JSON disponible(s) dans Auralis.\n",len(idx.exports))
+ }
+ if len(idx.paths)==0&&len(idx.exports)==0{return fmt.Errorf("aucun fichier musical trouve")}
  listener,err:=tls.Listen("tcp4",subnet.IP.String()+":0",&tls.Config{MinVersion:tls.VersionTLS13,Certificates:[]tls.Certificate{{Certificate:[][]byte{der},PrivateKey:key}}});if err!=nil{return err}
  defer listener.Close()
  code:=fmt.Sprintf("auralis://pair?host=%s&pin=%x&token=%s",listener.Addr(),sha256.Sum256(der),idx.token)

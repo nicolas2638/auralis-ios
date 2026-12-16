@@ -50,6 +50,16 @@ final class Computer:NSObject,URLSessionDelegate,URLSessionTaskDelegate,@uncheck
         let (data,r)=try await client.data(for:request("list"));try verify(r)
         return try JSONDecoder().decode([Entry].self,from:data)
     }
+    func exports() async throws->[String]{
+        let (data,r)=try await client.data(for:request("exports"));try verify(r)
+        return try JSONDecoder().decode([String].self,from:data).filter{["state.json","custom-playlists.json"].contains($0)}
+    }
+    func readExport(_ name:String) async throws->String {
+        guard ["state.json","custom-playlists.json"].contains(name) else{throw Message("Export inconnu.")}
+        let (data,r)=try await client.data(for:request("exports/"+name));try verify(r)
+        guard data.count<=32*1024*1024,let text=String(data:data,encoding:.utf8) else{throw Message("Export illisible.")}
+        return text
+    }
     func copy(_ e:Entry) async throws->Song{
         let (url,r)=try await client.download(for:request("file/\(e.ID)"))
         defer{try? FileManager.default.removeItem(at:url)}
@@ -73,9 +83,23 @@ extension Library{
                 let link=try Computer(code:code)
                 do{
                     let entries=try await link.list()
-                    pc?.close();pc=link;remote=entries
+                    pc?.close();pc=link;remote=entries;exportNames=(try? await link.exports()) ?? []
                 }catch{link.close();throw error}
             }catch{notice="Vérifie le Wi-Fi et l’autorisation Réseau local, puis scanne à nouveau le QR code.\n"+error.localizedDescription}
+        }
+    }
+    func importPCLists(){
+        guard let pc,!busy else{return}
+        status="Import des playlists…";stop=false
+        Task{
+            defer{status="";refresh()}
+            var errors=0,last=""
+            for name in exportNames{
+                if stop{break}
+                do{let json=try await pc.readExport(name);try merge([],[json])}
+                catch{errors+=1;last=error.localizedDescription}
+            }
+            report(errors,last)
         }
     }
     func transfer(_ files:[Entry]){
@@ -143,6 +167,12 @@ struct PCView:View {
                 }}label:{Label("Scanner le QR code",systemImage:"qrcode.viewfinder")}.disabled(lib.busy)
             }header:{Text("Transfert Wi-Fi")}
             if lib.pc != nil{
+                if !lib.exportNames.isEmpty{
+                    Section("Ancien site"){
+                        Text(lib.exportNames.joined(separator:" · ")).font(.caption)
+                        Button("Importer mes listes depuis le PC"){lib.importPCLists()}.disabled(lib.busy)
+                    }
+                }else{Text("Pour récupérer tes listes, place state.json et custom-playlists.json à côté de Demarrer.cmd puis relance-le.").font(.footnote).foregroundStyle(.secondary)}
                 Section{
                     let n=files.filter{lib.song($0.Hash)?.file==nil}
                     let size=n.reduce(Int64(0)){$0+$1.Size}
