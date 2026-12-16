@@ -25,6 +25,7 @@ final class MusicLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var playing = false
     @Published var progress: Double = 0
     @Published var duration: Double = 0
+    @Published var generated: [Song] = []
     @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
     private var player: AVAudioPlayer?
     private var ticker: Timer?
@@ -84,6 +85,34 @@ final class MusicLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
             updateNowPlaying()
         } catch { playing = false }
     }
+    func makePlaylist(_ prompt: String) {
+        let q = prompt.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).lowercased()
+        let italian = ["italien", "italiana", "italiano", "italiane", "italia", "gigi", "ramazzotti", "celentano"]
+        let french = ["francais", "francaise", "francia", "francese", "stromae", "orelsan", "jul"]
+        let party = ["soiree", "fete", "festa", "dance", "danser", "ballare", "disco", "techno"]
+        let calm = ["calme", "relax", "tranquille", "dolce", "piano", "chill", "lento"]
+        let keywords = q.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            .filter { $0.count > 3 && !["playlist", "musique", "musica", "chanson", "canzoni", "creami", "cree", "pour", "avec", "delle", "della"].contains($0) }
+        let number = Int(q.split(whereSeparator: { !$0.isNumber }).first.map(String.init) ?? "") ?? 25
+        let wantsItalian = italian.contains { q.contains($0) }
+        let wantsFrench = french.contains { q.contains($0) }
+        let wantsParty = party.contains { q.contains($0) }
+        let wantsCalm = calm.contains { q.contains($0) }
+        func score(_ song: Song) -> Int {
+            let name = song.title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).lowercased()
+            var points = keywords.reduce(0) { $0 + (name.contains($1) ? 5 : 0) }
+            if wantsItalian && italian.contains(where: { name.contains($0) }) { points += 10 }
+            if wantsFrench && french.contains(where: { name.contains($0) }) { points += 10 }
+            if wantsParty && party.contains(where: { name.contains($0) }) { points += 7 }
+            if wantsCalm && calm.contains(where: { name.contains($0) }) { points += 7 }
+            if favorites.contains(song.id) { points += 1 }
+            return points
+        }
+        let ranked = songs.map { ($0, score($0)) }.sorted { a, b in
+            a.1 == b.1 ? a.0.title.localizedStandardCompare(b.0.title) == .orderedAscending : a.1 > b.1
+        }
+        generated = Array(ranked.filter { $0.1 > 0 }.prefix(max(1, min(number, 100))).map { $0.0 })
+    }
     func pause() { player?.pause(); playing = false; updateNowPlaying() }
     func resume() { player?.play(); playing = player?.isPlaying ?? false; updateNowPlaying() }
     func toggle() { playing ? pause() : resume() }
@@ -125,6 +154,8 @@ struct MusicHome: View {
     @State private var importing = false
     @State private var query = ""
     @State private var favoritesOnly = false
+    @State private var showForYou = false
+    @State private var playlistPrompt = ""
     private let accent = Color(red: 0.71, green: 0.86, blue: 0.76)
     private var filtered: [Song] {
         music.songs.filter { (!favoritesOnly || music.favorites.contains($0.id)) &&
@@ -142,6 +173,29 @@ struct MusicHome: View {
                 }.padding(.horizontal).padding(.top, 12)
                 Text("Ta musique, sans compte et sans connexion").font(.subheadline)
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+                Button { showForYou.toggle() } label: {
+                    Label("Pour toi · Créer une playlist (FR / IT)", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.tint(accent).padding(.horizontal).padding(.top, 12)
+                if showForYou {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("Ex. Musica italiana anni 90 per una festa", text: $playlistPrompt)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Créer avec mes MP3") { music.makePlaylist(playlistPrompt) }
+                            .buttonStyle(.borderedProminent).tint(accent)
+                        Text("Sélection locale par mots-clés dans les noms de fichiers, sans IA distante.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        ForEach(music.generated) { song in
+                            Button { music.play(song) } label: {
+                                Label(song.title, systemImage: "play.fill").lineLimit(1)
+                            }.tint(.primary)
+                        }
+                        if !playlistPrompt.isEmpty && music.generated.isEmpty {
+                            Text("Aucun morceau correspondant. Essaie un artiste ou un genre présent dans les noms de tes MP3.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.padding()
+                }
                 Picker("Bibliothèque", selection: $favoritesOnly) {
                     Text("Tous les titres").tag(false)
                     Text("Favoris").tag(true)
