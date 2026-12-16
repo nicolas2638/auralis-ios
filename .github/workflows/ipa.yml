@@ -1,0 +1,28 @@
+name: Build unsigned Auralis IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project Auralis.xcodeproj -scheme Auralis -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Auralis.app Payload/
+          zip -qr Auralis-unsigned.ipa Payload
+          unzip -t Auralis-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-unsigned-IPA
+          path: Auralis-unsigned.ipa
+          retention-days: 7
