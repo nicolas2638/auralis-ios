@@ -1,0 +1,160 @@
+import SwiftUI
+
+enum Catalog {
+    typealias Row=[String:Any]
+    static let snapshot:[[String]]={
+        guard let file=Bundle.main.url(forResource:"Catalog",withExtension:"json"),let data=try? Data(contentsOf:file) else{return []}
+        return (try? JSONDecoder().decode([[String]].self,from:data)) ?? []
+    }()
+    static func url(_ endpoint:String,_ params:[String:String])->URL{
+        var c=URLComponents(string:endpoint)!
+        c.queryItems=params.map{URLQueryItem(name:$0.key,value:$0.value)}
+        return c.url!
+    }
+    static func query(_ url:URL,key:String)async throws->[Row]{
+        let (data,r)=try await URLSession.shared.data(for:URLRequest(url:url,timeoutInterval:14))
+        guard (r as? HTTPURLResponse)?.statusCode==200,let obj=try JSONSerialization.jsonObject(with:data) as? Row,let rows=obj[key] as? [Row] else{throw Message("Catalogue temporairement indisponible.")}
+        return rows
+    }
+    static func audius(_ path:String,q:String)async throws->[Row]{
+        var args=["app_name":"Auralis","limit":"80"]
+        if !q.isEmpty{args["query"]=q}
+        return try await query(url("https://api.audius.co/v1/"+path,args),key:"data")
+    }
+    static func track(_ row:Row)->Song?{
+        guard row["is_streamable"] as? Bool==true,row["is_available"] as? Bool==true,row["is_unlisted"] as? Bool==false,row["is_stream_gated"] as? Bool==false,(row["access"] as? Row)?["stream"] as? Bool==true,row["is_delete"] as? Bool != true,row["is_scheduled_release"] as? Bool != true,
+              row["stream_conditions"] == nil || row["stream_conditions"] is NSNull, (row["allowed_api_keys"] as? [String] ?? []).isEmpty,
+              let id=row["id"] as? String,let title=row["title"] as? String,let artist=(row["user"] as? Row)?["name"] as? String else{return nil}
+        var t=Song(id:"audius:"+id,title:title,artist:artist,genre:row["genre"] as? String ?? "",duration:row["duration"] as? Double ?? 0)
+        if let path=row["permalink"] as? String,path.hasPrefix("/"){t.link="https://audius.co"+path}
+        return t.stream==nil ? nil:t
+    }
+    static func openMusic(_ q:String)async throws->[Song]{
+        let rows=try await query(url("https://api.openverse.org/v1/audio/",["q":q,"source":"jamendo,wikimedia_audio","license":"cc0,by,by-sa,pdm","page_size":"30"]),key:"results")
+        return rows.compactMap{row -> Song? in
+            guard let title=row["title"] as? String,let artist=row["creator"] as? String,let source=row["foreign_landing_url"] as? String,let page=URLComponents(string:source),page.scheme=="https",
+                  let license=row["license"] as? String,["cc0","pdm","by","by-sa"].contains(license),row["mature"] as? Bool==false,
+                  let media=row["url"] as? String,let file=URLComponents(string:media),file.scheme=="https" else{return nil}
+            var t=Song(id:"",title:title,artist:artist,album:"CC "+license.uppercased(),duration:(row["duration"] as? Double ?? 0)/1000,link:source)
+            if page.host=="www.jamendo.com",file.host=="prod-1.storage.jamendo.com",let id=file.queryItems?.first(where:{$0.name=="trackid"})?.value,page.path.hasPrefix("/track/"+id){
+                t.id="jamendo:jm-"+id
+            }else if page.host=="commons.wikimedia.org",file.host=="upload.wikimedia.org",file.path.hasPrefix("/wikipedia/commons/"),let id=page.queryItems?.first(where:{$0.name=="curid"})?.value,Int(id) != nil{
+                t.id="commons:wm-"+id;t.media=media
+            }
+            return t.stream==nil ? nil:t
+        }
+    }
+    static func store(_ q:String)async throws->[Song]{
+        let rows=try await query(url("https://itunes.apple.com/search",["term":q,"country":"BE","entity":"song","limit":"60"]),key:"results")
+        return rows.compactMap{r -> Song? in
+            guard let title=r["trackName"] as? String,let artist=r["artistName"] as? String,let link=r["trackViewUrl"] as? String,let id=r["trackId"] as? Int,URL(string:link)?.host=="music.apple.com" else{return nil}
+            return Song(id:"apple:\(id)",title:title,artist:artist,album:r["collectionName"] as? String ?? "",link:link)
+        }
+    }
+}
+struct OnlineList:Identifiable{
+    var id:String
+    var name:String
+}
+struct Explore:View{
+    @EnvironmentObject var lib:Library
+    @State var q="",msg=""
+    @State var provider=0
+    @State var results=[Song]()
+    @State var online=[OnlineList]()
+    @State var loading=false
+    var local:[[String]]{
+        if q.isEmpty{return Catalog.snapshot.filter{$0.count==4}}
+        return Catalog.snapshot.filter{$0.prefix(3).joined(separator:" ").localizedStandardContains(q)}
+    }
+    var body:some View{
+        NavigationStack{
+            List{
+                NavigationLink("Artistes et albums de mes MP3"){Artists()}
+                Section{
+                    TextField("Titre, artiste ou album",text:$q).submitLabel(.search).onSubmit{if provider != 0{go()}}
+                    Picker("Catalogue",selection:$provider){
+                        Text("Catalogue du site").tag(0)
+                        Text("Titres Audius").tag(1)
+                        Text("Playlists Audius").tag(2)
+                        Text("Jamendo et Wikimedia").tag(3)
+                        Text("Apple Music").tag(4)
+                    }.disabled(loading).onChange(of:provider){_ in results=[];online=[];msg=""}
+                    if provider != 0{Button(loading ? "Recherche…":"Rechercher en ligne"){go()}.disabled(q.count<2||loading)}
+                    if !msg.isEmpty{Text(msg).foregroundStyle(.secondary)}
+                }footer:{Text(provider==0 ? "Références MusicBrainz et clips du site. Recherche Jul ou Stromae pour retrouver leurs titres et albums.":"Certains titres s’ouvrent chez leur fournisseur. Une connexion peut être demandée par ce service.")}
+                if provider==0{snapshot}
+                if !results.isEmpty{Section("Résultats"){if results.contains(where:{$0.playable}){StartButtons(items:results)};SongRows(items:results)}}
+                ForEach(online){item in NavigationLink(item.name){OnlineDetail(item:item)}}
+                if !q.isEmpty{links}
+            }.navigationTitle("Explorer")
+        }
+    }
+    var snapshot:some View{
+        let rows=local
+        return Section(q.isEmpty ? "Clips du site":"Catalogue · \(rows.count)"){
+            ForEach(rows.indices,id:\.self){i in
+                let r=rows[i]
+                if r.count==4{
+                    let t=Song(id:"youtube:"+r[3],title:r[0],artist:r[1],link:"https://www.youtube.com/watch?v="+r[3])
+                    SongRow(t:t,items:[t])
+                }else{
+                    Button{q=r[1]+" "+r[0];provider=4}label:{
+                        VStack(alignment:.leading){Text(r[0]);Text(r[1]+" · "+r[2]).font(.caption).foregroundStyle(.secondary)}
+                    }
+                }
+            }
+        }
+    }
+    var links:some View{
+        Section("Rechercher aussi sur"){
+            Link("YouTube",destination:Catalog.url("https://www.youtube.com/results",["search_query":q]))
+            Link("SoundCloud",destination:Catalog.url("https://soundcloud.com/search",["q":q]))
+            if let url=URL(string:"https://open.spotify.com/search")?.appendingPathComponent(q){Link("Spotify",destination:url)}
+            if let url=URL(string:q),url.scheme=="https",let host=url.host,["open.spotify.com","www.youtube.com","youtu.be","soundcloud.com","music.apple.com"].contains(host){Link("Ouvrir le lien collé",destination:url)}
+        }
+    }
+    func go(){
+        guard !loading,q.count>1 else{return}
+        loading=true;results=[];msg="";online=[]
+        Task{
+            defer{loading=false}
+            do{
+                switch provider{
+                case 1:results=try await Catalog.audius("tracks/search",q:q).compactMap{Catalog.track($0)}
+                case 2:
+                    online=try await Catalog.audius("playlists/search",q:q).compactMap{r in
+                        guard let id=r["id"] as? String,id.range(of:"^[A-Za-z0-9]{3,32}$",options:.regularExpression) != nil,let name=r["playlist_name"] as? String,r["is_private"] as? Bool==false,r["is_album"] as? Bool != true else{return nil}
+                        return OnlineList(id:id,name:name)
+                    }
+                case 3:results=try await Catalog.openMusic(q)
+                case 4:results=try await Catalog.store(q)
+                default:break
+                }
+                if results.isEmpty && online.isEmpty{msg="Aucun résultat disponible."}
+            }catch{msg=error.localizedDescription}
+        }
+    }
+}
+struct OnlineDetail:View {
+    @EnvironmentObject var lib:Library
+    var item:OnlineList
+    @State var items=[Song]()
+    @State var msg="Chargement…"
+    var body:some View{
+        List{
+            if items.isEmpty{Text(msg)}
+            else{
+                StartButtons(items:items)
+                Button("Enregistrer les références dans Playlists"){
+                    for t in items where lib.index[t.id]==nil {lib.db.tracks.append(t);lib.index[t.id]=lib.db.tracks.count-1}
+                    lib.update(Playlist(id:"audius/"+item.id,name:item.name,trackIds:items.map{$0.id}))
+                }
+                SongRows(items:items)
+            }
+        }.navigationTitle(item.name).task{
+            do{items=try await Catalog.audius("playlists/"+item.id+"/tracks",q:"").compactMap{Catalog.track($0)};msg="Aucun titre disponible."}
+            catch{msg=error.localizedDescription}
+        }
+    }
+}

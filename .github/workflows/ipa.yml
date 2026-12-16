@@ -1,28 +1,60 @@
-name: Build unsigned Auralis IPA
+name: Auralis • iPhone et Windows
 on:
   workflow_dispatch:
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 22
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate project
-        run: xcodegen generate
-      - name: Build unsigned app
+        with:
+          persist-credentials: false
+      - run: node Checks/verify.mjs
+      - name: Générer le projet
         run: |
-          xcodebuild -project Auralis.xcodeproj -scheme Auralis -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-      - name: Package IPA
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+      - name: Compiler Auralis
         run: |
+          xcodebuild -quiet -project Auralis.xcodeproj -scheme Auralis -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Auralis.app Payload/
-          zip -qr Auralis-unsigned.ipa Payload
-          unzip -t Auralis-unsigned.ipa
+          for item in Catalog.json Automix.txt Mixes.txt Library.txt Assets.car; do test -s Payload/Auralis.app/$item; done
+          zip -qr Auralis-3.0.0-unsigned.ipa Payload
+          unzip -t Auralis-3.0.0-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Auralis-unsigned-IPA
-          path: Auralis-unsigned.ipa
+          name: Auralis-iOS
+          path: Auralis-3.0.0-unsigned.ipa
+          retention-days: 7
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Companion
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: |
+          go mod tidy
+          gofmt -w *.go
+          go test ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o Auralis-PC.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-PC
+          path: Companion/Auralis-PC.exe
           retention-days: 7

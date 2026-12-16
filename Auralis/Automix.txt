@@ -1,0 +1,81 @@
+'use strict';
+
+(() => {
+  const validDuration = value => Number.isFinite(Number(value)) && Number(value) > 0;
+  const validTempo = value => Number.isFinite(Number(value)) && Number(value) >= 55 && Number(value) <= 190;
+  const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
+  const middle = values => {
+    const ordered = values.slice().sort((a,b) => a-b);
+    const center = Math.floor(ordered.length/2);
+    return ordered.length%2 ? ordered[center] : (ordered[center-1]+ordered[center])/2;
+  };
+
+  function plan(source = {}, target = {}) {
+    const lengths = [source.duration,target.duration].filter(validDuration).map(Number);
+    const shortest = lengths.length ? Math.min(...lengths) : 180;
+    const tempo = [source.bpm,target.bpm].find(validTempo);
+    let seconds = clamp(4 + shortest/75, 4, 8.5);
+    if (tempo !== undefined) {
+      const sourceTempo = Number(source.bpm);
+      const targetTempo = Number(target.bpm);
+      const similarTempo = !validTempo(sourceTempo) || !validTempo(targetTempo) ||
+        [0.5,1,2].some(ratio => Math.abs(sourceTempo/(targetTempo*ratio)-1) <= .12);
+      const beat = 60/Number(tempo);
+      const maximum = Math.min(10,shortest/4);
+      const beats = [16,8,4].find(count => similarTempo && count*beat <= maximum) ??
+        [8,4].find(count => count*beat <= maximum);
+      if (beats) seconds = beats*beat;
+    }
+    return {seconds:Math.min(seconds,shortest/4)};
+  }
+
+  function createBeatTracker() {
+    const peaks = [];
+    let lastTime = null;
+    let lastPower = 0;
+    let averagePower = 0;
+    let averageRise = 0;
+    return {
+      sample(time,power) {
+        if (!Number.isFinite(time) || !Number.isFinite(power)) return;
+        if (lastTime !== null && time >= lastTime && time-lastTime < .029) return;
+        if (lastTime === null || time < lastTime || time-lastTime > 1.2) {
+          peaks.length = 0;
+          averagePower = lastPower = power;
+          averageRise = 0;
+          lastTime = time;
+          return;
+        }
+        const rise = Math.max(0,power-lastPower);
+        const lastPeak = peaks.at(-1) ?? -Infinity;
+        if (power > Math.max(.07,averagePower*.85) && rise > Math.max(.018,averageRise*2.7) && time-lastPeak >= .24) {
+          if (peaks.length === 28) peaks.shift();
+          peaks.push(time);
+        }
+        averagePower += (power-averagePower)*.08;
+        averageRise += (rise-averageRise)*.09;
+        lastPower = power;
+        lastTime = time;
+      },
+      get bpm() {
+        if (peaks.length < 8 || lastTime-peaks.at(-1) > 8) return undefined;
+        const gaps = [];
+        for (let i=1;i<peaks.length;i++) {
+          const gap = peaks[i]-peaks[i-1];
+          if (gap >= .33 && gap <= 1.1) gaps.push(gap);
+          else if (gap > 1.1 && gap <= 1.8) gaps.push(gap/2);
+        }
+        let best = [];
+        for (const gap of gaps) {
+          const cluster = gaps.filter(value => Math.abs(value-gap) < .055);
+          if (cluster.length > best.length) best = cluster;
+        }
+        if (best.length < 6 || best.length < (peaks.length-1)*.6) return undefined;
+        const result = Math.round(60/middle(best));
+        return validTempo(result) ? result : undefined;
+      },
+    };
+  }
+
+  globalThis.AuralisAutomix = Object.freeze({plan,createBeatTracker});
+})();

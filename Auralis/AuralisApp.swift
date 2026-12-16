@@ -1,258 +1,256 @@
 import SwiftUI
-import AVFoundation
-import MediaPlayer
 import UniformTypeIdentifiers
 
-@main
-struct AuralisApp: App {
-    @StateObject private var music = MusicLibrary()
-    var body: some Scene {
-        WindowGroup {
-            MusicHome().environmentObject(music).preferredColorScheme(.dark)
+let mint=Color(red:0.36,green:0.94,blue:0.76)
+let ink=Color(red:0.05,green:0.05,blue:0.065)
+@main struct AuralisApp:App{
+    @StateObject private var library=Library()
+    var body:some Scene{
+        WindowGroup{
+            RootView().environmentObject(library).environmentObject(library.player)
+                .preferredColorScheme(.dark).tint(mint)
         }
     }
 }
-
-struct Song: Identifiable, Hashable {
-    let name: String
-    var id: String { name }
-    var title: String { URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent }
-}
-
-final class MusicLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
-    @Published var songs: [Song] = []
-    @Published var selected: Song?
-    @Published var playing = false
-    @Published var progress: Double = 0
-    @Published var duration: Double = 0
-    @Published var generated: [Song] = []
-    @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
-    private var player: AVAudioPlayer?
-    private var ticker: Timer?
-    private let folder: URL
-
-    override init() {
-        folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Music", isDirectory: true)
-        super.init()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        MPRemoteCommandCenter.shared().playCommand.addTarget { [weak self] _ in self?.resume(); return .success }
-        MPRemoteCommandCenter.shared().pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
-        MPRemoteCommandCenter.shared().nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
-        MPRemoteCommandCenter.shared().previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
-        MPRemoteCommandCenter.shared().changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            self?.seek(event.positionTime)
-            return .success
-        }
-        reload()
-    }
-    func reload() {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        songs = urls.filter { ["mp3","m4a","aac","wav","aiff","caf"].contains($0.pathExtension.lowercased()) }
-            .map { Song(name: $0.lastPathComponent) }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-    func importFiles(_ urls: [URL]) {
-        for source in urls {
-            guard source.startAccessingSecurityScopedResource() else { continue }
-            defer { source.stopAccessingSecurityScopedResource() }
-            let target = folder.appendingPathComponent(source.lastPathComponent)
-            if !FileManager.default.fileExists(atPath: target.path) {
-                try? FileManager.default.copyItem(at: source, to: target)
-            }
-        }
-        reload()
-    }
-    func play(_ song: Song) {
-        do {
-            player?.stop()
-            let audio = try AVAudioPlayer(contentsOf: folder.appendingPathComponent(song.name))
-            audio.delegate = self
-            audio.prepareToPlay()
-            audio.play()
-            player = audio
-            selected = song
-            playing = true
-            duration = audio.duration
-            progress = 0
-            ticker?.invalidate()
-            ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                guard let self, let audio = self.player else { return }
-                self.progress = audio.currentTime
-                self.updateNowPlaying()
-            }
-            updateNowPlaying()
-        } catch { playing = false }
-    }
-    func makePlaylist(_ prompt: String) {
-        let q = prompt.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).lowercased()
-        let italian = ["italien", "italiana", "italiano", "italiane", "italia", "gigi", "ramazzotti", "celentano"]
-        let french = ["francais", "francaise", "francia", "francese", "stromae", "orelsan", "jul"]
-        let party = ["soiree", "fete", "festa", "dance", "danser", "ballare", "disco", "techno"]
-        let calm = ["calme", "relax", "tranquille", "dolce", "piano", "chill", "lento"]
-        let keywords = q.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-            .filter { $0.count > 3 && !["playlist", "musique", "musica", "chanson", "canzoni", "creami", "cree", "pour", "avec", "delle", "della"].contains($0) }
-        let number = Int(q.split(whereSeparator: { !$0.isNumber }).first.map(String.init) ?? "") ?? 25
-        let wantsItalian = italian.contains { q.contains($0) }
-        let wantsFrench = french.contains { q.contains($0) }
-        let wantsParty = party.contains { q.contains($0) }
-        let wantsCalm = calm.contains { q.contains($0) }
-        func score(_ song: Song) -> Int {
-            let name = song.title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).lowercased()
-            var points = keywords.reduce(0) { $0 + (name.contains($1) ? 5 : 0) }
-            if wantsItalian && italian.contains(where: { name.contains($0) }) { points += 10 }
-            if wantsFrench && french.contains(where: { name.contains($0) }) { points += 10 }
-            if wantsParty && party.contains(where: { name.contains($0) }) { points += 7 }
-            if wantsCalm && calm.contains(where: { name.contains($0) }) { points += 7 }
-            if favorites.contains(song.id) { points += 1 }
-            return points
-        }
-        let scored: [(song: Song, points: Int)] = songs.map { song in
-            (song: song, points: score(song))
-        }
-        let matches = scored.filter { item in item.points > 0 }
-        let ranked = matches.sorted { left, right in
-            if left.points != right.points { return left.points > right.points }
-            return left.song.title.localizedStandardCompare(right.song.title) == .orderedAscending
-        }
-        generated = ranked.prefix(max(1, min(number, 100))).map { item in item.song }
-    }
-    func pause() { player?.pause(); playing = false; updateNowPlaying() }
-    func resume() { player?.play(); playing = player?.isPlaying ?? false; updateNowPlaying() }
-    func toggle() { playing ? pause() : resume() }
-    func seek(_ seconds: Double) {
-        guard let player else { return }
-        player.currentTime = max(0, min(seconds, player.duration))
-        progress = player.currentTime
-        updateNowPlaying()
-    }
-    func next() {
-        guard !songs.isEmpty else { return }
-        let index = songs.firstIndex(where: { $0.id == selected?.id }) ?? -1
-        play(songs[(index + 1) % songs.count])
-    }
-    func previous() {
-        guard !songs.isEmpty else { return }
-        let index = songs.firstIndex(where: { $0.id == selected?.id }) ?? 0
-        play(songs[(index - 1 + songs.count) % songs.count])
-    }
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { next() }
-    func toggleFavorite(_ song: Song) {
-        if favorites.contains(song.id) { favorites.remove(song.id) } else { favorites.insert(song.id) }
-        UserDefaults.standard.set(Array(favorites), forKey: "favorites")
-    }
-    private func updateNowPlaying() {
-        guard let selected else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: selected.title,
-            MPMediaItemPropertyArtist: "Auralis · Fichier local",
-            MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: progress,
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
-        ]
-    }
-}
-
-struct MusicHome: View {
-    @EnvironmentObject private var music: MusicLibrary
-    @State private var importing = false
-    @State private var query = ""
-    @State private var favoritesOnly = false
-    @State private var showForYou = false
-    @State private var playlistPrompt = ""
-    private let accent = Color(red: 0.71, green: 0.86, blue: 0.76)
-    private var filtered: [Song] {
-        music.songs.filter { (!favoritesOnly || music.favorites.contains($0.id)) &&
-            (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
-    }
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("auralis").font(.largeTitle.bold())
-                    Text(".").font(.largeTitle.bold()).foregroundStyle(accent)
-                    Spacer()
-                    Button { importing = true } label: { Label("Ajouter", systemImage: "plus.circle.fill") }
-                        .tint(accent)
-                }.padding(.horizontal).padding(.top, 12)
-                Text("Ta musique, sans compte et sans connexion").font(.subheadline)
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
-                Button { showForYou.toggle() } label: {
-                    Label("Pour toi · Créer une playlist (FR / IT)", systemImage: "sparkles")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.tint(accent).padding(.horizontal).padding(.top, 12)
-                if showForYou {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField("Ex. Musica italiana anni 90 per una festa", text: $playlistPrompt)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Créer avec mes MP3") { music.makePlaylist(playlistPrompt) }
-                            .buttonStyle(.borderedProminent).tint(accent)
-                        Text("Sélection locale par mots-clés dans les noms de fichiers, sans IA distante.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        ForEach(music.generated) { song in
-                            Button { music.play(song) } label: {
-                                Label(song.title, systemImage: "play.fill").lineLimit(1)
-                            }.tint(.primary)
-                        }
-                        if !playlistPrompt.isEmpty && music.generated.isEmpty {
-                            Text("Aucun morceau correspondant. Essaie un artiste ou un genre présent dans les noms de tes MP3.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.padding()
+struct RootView:View {
+    @EnvironmentObject var lib:Library
+    @State var tab=0
+    var body:some View {
+        VStack(spacing:0){
+            Group{
+                switch tab {
+                case 1:Playlists()
+                case 2:ForYou()
+                case 3:Explore()
+                default:Home()
                 }
-                Picker("Bibliothèque", selection: $favoritesOnly) {
-                    Text("Tous les titres").tag(false)
-                    Text("Favoris").tag(true)
-                }.pickerStyle(.segmented).padding()
-                List {
-                    if filtered.isEmpty {
-                        VStack(spacing: 10) {
-                            Image(systemName: "music.note.list").font(.largeTitle)
-                            Text(music.songs.isEmpty ? "Ajoute tes musiques" : "Aucun résultat").font(.headline)
-                            Text(music.songs.isEmpty ? "Appuie sur Ajouter pour importer tes MP3 depuis Fichiers." : "Essaie une autre recherche.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 30)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if lib.busy{
+                HStack{ProgressView();Text(lib.status).font(.footnote).lineLimit(1);Spacer()
+                    Button("Arrêter"){lib.stop=true}.font(.footnote)
+                }.padding(10)
+            }
+            MiniPlayer()
+            Divider()
+            HStack(spacing:0){
+                tabButton(0,"Bibliothèque","music.note.house.fill")
+                tabButton(1,"Playlists","music.note.list")
+                tabButton(2,"Pour toi","sparkles")
+                tabButton(3,"Explorer","magnifyingglass")
+            }.padding(.top,7).padding(.bottom,5)
+        }.background(ink.ignoresSafeArea())
+        .alert("Auralis",isPresented:Binding(get:{lib.notice != nil},set:{if !$0{lib.notice=nil}})){
+            Button("OK"){lib.notice=nil}
+        }message:{Text(lib.notice ?? "")}
+    }
+    func tabButton(_ i:Int,_ name:String,_ symbol:String)->some View {
+        Button{tab=i}label:{
+            VStack(spacing:4){Image(systemName:symbol).font(.title3);Text(name).font(.caption2.weight(.medium))}
+                .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle()).foregroundStyle(tab==i ? mint:Color.gray)
+        }
+    }
+}
+enum ImportMode {case music,directory,backup}
+struct Home:View{
+    @EnvironmentObject var lib:Library
+    @State var mode:ImportMode = .music
+    @State var importing=false
+    @State var q="",filter=0
+    @State var sort=0
+    var types:[UTType]{switch mode{case .music:return [.audio,.mp3,.mpeg4Audio];case .directory:return [.folder];case .backup:return [.data]}}
+    var rows:[Song]{
+        let base:[Song]
+        switch filter{
+        case 1:base=lib.available
+        case 2:base=lib.db.tracks.filter{$0.favorite}
+        case 3:base=lib.db.tracks.filter{!$0.playable}
+        default:base=lib.db.tracks
+        }
+        let items=base.filter{$0.matches(q)}
+        if sort==2{return Array(items.reversed())}
+        return items.sorted{(sort==0 ? $0.display:$0.artist+$0.display).localizedStandardCompare(sort==0 ? $1.display:$1.artist+$1.display) == .orderedAscending}
+    }
+    func pick(_ type:ImportMode){mode=type;importing=true}
+    var body:some View {
+        NavigationStack{
+            List{
+                Section{
+                    HStack{
+                        Image(systemName:"waveform").font(.title2.bold()).foregroundStyle(mint)
+                        VStack(alignment:.leading,spacing:4){
+                            Text("\(lib.available.count) titres hors ligne").font(.headline)
+                            Text("\(lib.db.playlists.count) playlists · sur cet iPhone").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        NavigationLink(destination:Preferences()){Image(systemName:"slider.horizontal.3")}.fixedSize().accessibilityLabel("Réglages")
+                    }.padding(.vertical,4)
+                }.listRowBackground(mint.opacity(0.10))
+                Section{
+                    Menu{
+                        Button("Fichiers audio"){pick(.music)}
+                        Button("Dossier et sous-dossiers"){pick(.directory)}
+                    }label:{Label("Ajouter de la musique",systemImage:"plus.circle.fill")}
+                    NavigationLink{PCView()}label:{Label("Depuis mon PC",systemImage:"desktopcomputer")}
+                    Button{pick(.backup)}label:{Label("Importer mes listes du site ou Lyra",systemImage:"square.and.arrow.down")}
+                }footer:{
+                    if lib.db.tracks.isEmpty{Text("Sélectionne les deux fichiers JSON du site, puis ajoute tes MP3. Les listes et la musique restent sur ton iPhone.")}
+                }.disabled(lib.busy)
+                if !lib.db.tracks.isEmpty {
+                    Section{
+                        Picker("Titres",selection:$filter){
+                            Text("Tous").tag(0);Text("Hors ligne").tag(1);Text("Favoris").tag(2);Text("À relier").tag(3)
+                        }.pickerStyle(.segmented)
+                        let items=rows
+                        if !items.isEmpty{
+                            HStack{
+                                StartButtons(items:items)
+                                Spacer()
+                                Menu{
+                                    Picker("Tri",selection:$sort){Text("Titre").tag(0);Text("Artiste").tag(1);Text("Ajouts récents").tag(2)}
+                                }label:{Image(systemName:"arrow.up.arrow.down").padding(8)}.accessibilityLabel("Trier")
+                            }.buttonStyle(.borderless)
+                            SongRows(items:items)
+                        }else{Text("Aucun titre dans cette sélection.").foregroundStyle(.secondary)}
                     }
-                    ForEach(filtered) { song in
-                        HStack(spacing: 12) {
-                            Button { music.play(song) } label: {
-                                HStack {
-                                    Image(systemName: music.selected == song && music.playing ? "waveform" : "music.note")
-                                        .frame(width: 32).foregroundStyle(accent)
-                                    Text(song.title).lineLimit(2).foregroundStyle(.primary)
-                                    Spacer()
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            Button { music.toggleFavorite(song) } label: {
-                                Image(systemName: music.favorites.contains(song.id) ? "heart.fill" : "heart")
-                                    .foregroundStyle(accent)
-                            }.buttonStyle(.plain).accessibilityLabel("Favori")
-                        }.padding(.vertical, 5)
-                    }
-                }.listStyle(.plain).searchable(text: $query, prompt: "Rechercher un morceau")
-                if let song = music.selected {
-                    VStack(spacing: 8) {
-                        Text(song.title).font(.headline).lineLimit(1)
-                        Slider(value: Binding(get: { music.progress }, set: { music.seek($0) }),
-                               in: 0...max(music.duration, 1)).tint(accent)
-                        HStack(spacing: 36) {
-                            Button { music.previous() } label: { Image(systemName: "backward.end.fill") }
-                            Button { music.toggle() } label: {
-                                Image(systemName: music.playing ? "pause.circle.fill" : "play.circle.fill")
-                                    .font(.system(size: 44))
-                            }
-                            Button { music.next() } label: { Image(systemName: "forward.end.fill") }
-                        }.font(.title2).foregroundStyle(accent)
-                    }.padding().frame(maxWidth: .infinity)
-                        .background(Color(red: 0.12, green: 0.12, blue: 0.14))
+                }
+            }.navigationTitle("Auralis").scrollContentBackground(.hidden).background(ink)
+            .searchable(text:$q,prompt:"Titre, artiste ou album")
+            .fileImporter(isPresented:$importing,allowedContentTypes:types,allowsMultipleSelection:mode != .directory){result in
+                switch result {
+                case .success(let urls):lib.loadFiles(urls)
+                case .failure(let e):lib.notice=e.localizedDescription
                 }
             }
-            .background(Color(red: 0.05, green: 0.05, blue: 0.065))
-            .toolbar(.hidden, for: .navigationBar)
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .mp3, .mpeg4Audio], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { music.importFiles(urls) }
+        }
+    }
+}
+struct Preferences:View{
+    @EnvironmentObject var lib:Library
+    @AppStorage("seconds") var seconds=10.0
+    @AppStorage("hidden") var hidden=""
+    var body:some View{
+        Form{
+            Section{
+                MixSwitch()
+                HStack{Text("Fondu maximal");Spacer();Text("\(Int(seconds)) s").monospacedDigit()}
+                Slider(value:$seconds,in:2...10,step:1)
+            }footer:{Text("Entre deux fichiers locaux, Automix adapte le fondu à la durée des titres et au tempo lorsqu’il est détecté.")}
+            Section("Bibliothèque"){
+                Button("Réafficher les playlists et mixes masqués"){hidden=""}.disabled(hidden.isEmpty)
+                NavigationLink("Artistes et albums"){Artists()}
+                NavigationLink("Écoutes récentes"){History()}
+                if let data=try? JSONEncoder().encode(lib.db),let url=exportURL(data){
+                    ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
+                }
             }
+            Section{Text("Auralis 3.0 · iPhone").font(.headline)
+                Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Les services en ligne reçoivent uniquement les recherches que tu lances.").font(.footnote)
+            }
+        }.navigationTitle("Réglages")
+    }
+    func exportURL(_ data:Data)->URL?{
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent("Auralis-listes.json")
+        do{try data.write(to:url,options:.atomic);return url}catch{return nil}
+    }
+}
+struct MixSwitch:View{
+    @EnvironmentObject var lib:Library
+    var body:some View{Toggle("Automix",isOn:Binding(get:{lib.db.automix},set:{lib.db.automix=$0;lib.player.automix=$0;lib.save(false)}))}
+}
+struct Art:View{
+    let t:Song
+    var size:CGFloat=44
+    var body:some View{
+        Group{
+            if let cover=t.cover,let art=UIImage(contentsOfFile:Library.storage.appendingPathComponent(cover).path){
+                Image(uiImage:art).resizable().scaledToFill()
+            }else{
+                ZStack{
+                    LinearGradient(colors:[mint.opacity(0.38),Color.indigo.opacity(0.34),Color.black],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    Image(systemName:t.file != nil ? "music.note":t.stream != nil ? "globe":"link").font(.system(size:size*0.42,weight:.medium)).foregroundStyle(mint)
+                }
+            }
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:min(22,size/4)))
+    }
+}
+struct StartButtons:View{
+    @EnvironmentObject var lib:Library
+    var items:[Song]
+    var body:some View{
+        HStack(spacing:18){
+            Button{lib.player.play(items)}label:{Label("Écouter",systemImage:"play.fill")}
+            Button{lib.player.play(items,shuffle:true)}label:{Label("Aléatoire",systemImage:"shuffle")}
+        }.font(.subheadline.bold()).buttonStyle(.borderless).disabled(!items.contains{$0.playable})
+    }
+}
+struct SongRows:View{
+    var items:[Song]
+    var body:some View {
+        ForEach(items.indices,id:\.self){i in SongRow(t:items[i],items:items)}
+    }
+}
+struct SongRow:View{
+    @EnvironmentObject var lib:Library
+    @Environment(\.openURL) var open
+    var t:Song
+    var items:[Song]
+    @State var relink=false
+    @State var creating=false
+    @State var name=""
+    var body:some View{
+        HStack(spacing:10){
+            Button{
+                if t.playable{lib.player.play(items,from:t)}
+                else if let url=URL(string:t.link ?? ""),url.scheme=="https"{open(url)}
+                else{relink=true}
+            }label:{
+                HStack(spacing:11){
+                    Art(t:t)
+                    VStack(alignment:.leading,spacing:3){
+                        Text(t.display).font(.body.weight(.medium)).lineLimit(1)
+                        Text([t.artist,t.file != nil ? "" : t.stream != nil ? "En ligne":(t.link ?? "").isEmpty ? "Associer un MP3":"Ouvrir en ligne"].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength:0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button{lib.heart(t)}label:{Image(systemName:(lib.song(t.id) ?? t).favorite ? "heart.fill":"heart").frame(width:32,height:42)}.accessibilityLabel("Favori").buttonStyle(.borderless)
+            Menu{
+                if t.playable{
+                    Button("Écouter ensuite"){lib.player.append(t,first:true)}
+                    Button("Ajouter à la file"){lib.player.append(t)}
+                }
+                Menu("Ajouter à une playlist"){
+                    Button("Nouvelle playlist"){name="";creating=true}
+                    ForEach(lib.db.playlists){p in Button(p.name){lib.attach(t,to:p)}}
+                }
+                if t.file==nil {Button("Associer un MP3"){lib.remember(t);relink=true}}
+                if let url=URL(string:t.link ?? ""),url.scheme=="https"{Link("Ouvrir la source",destination:url)}
+                if let url=t.localURL{ShareLink(item:url){Text("Partager le fichier")}}
+                Text(t.subtitle)
+            }label:{Image(systemName:"ellipsis").frame(width:30,height:42)}.accessibilityLabel("Options du titre")
+        }.padding(.vertical,2)
+        .alert("Nouvelle playlist",isPresented:$creating){
+            TextField("Nom",text:$name)
+            Button("Créer"){lib.remember(t);lib.update(Playlist(name:name,trackIds:[t.id]))}.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty)
+            Button("Annuler",role:.cancel){}
+        }
+        .sheet(isPresented:$relink){MatchFile(missing:t)}
+    }
+}
+struct MatchFile:View{
+    @EnvironmentObject var lib:Library
+    @Environment(\.dismiss) var dismiss
+    var missing:Song
+    @State var q=""
+    var body:some View{
+        NavigationStack{
+            List{
+                Section{Text(missing.display).font(.headline);Text("Choisis le fichier correspondant. Ce choix s’applique à toutes tes playlists.").font(.footnote)}
+                if lib.available.isEmpty{Text("Ajoute d’abord tes MP3 dans Bibliothèque.")}
+                ForEach(lib.available.filter{$0.matches(q)}){t in
+                    Button{lib.replace(missing,with:t);dismiss()}label:{VStack(alignment:.leading){Text(t.display);Text(t.subtitle).font(.caption)}}
+                }
+            }.navigationTitle("Associer un MP3").searchable(text:$q).toolbar{Button("Fermer"){dismiss()}}
         }
     }
 }

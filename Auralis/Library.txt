@@ -1,0 +1,154 @@
+'use strict';
+const normalizeText = value => String(value ?? '').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const clean = v => typeof v==='string' ? v.trim().slice(0,500) : '';
+const arr = x => Array.isArray(x)?x:[];
+const number = x => Number.isFinite(+x) && +x>0 && +x<1e7 ? +x : 0;
+const keyOf = t => normalizeText(t.artist)+'|'+normalizeText(t.title);
+function unpack(raw) {
+  let obj=JSON.parse(raw.replace(/^\uFEFF/,''));
+  if(Array.isArray(obj)) obj={playlists:obj};
+  if(!obj || (!Array.isArray(obj.playlists)&&!Array.isArray(obj.tracks)))throw Error('Export Auralis ou Lyra attendu');
+  const tracks=new Map(), playlists=[];
+  const fav=new Set(arr(obj.favorites));
+  function read(value, defaultId) {
+    let v=typeof value==='string'?{id:value}:value;
+    if(!v || typeof v!=='object')return '';
+    const ref=v.localTrackId ? v : (v.onlineTrack||v.track||v);
+    const provider=v.localTrackId?'library':clean(ref.provider)||'library';
+    const rawId=clean(v.localTrackId)||clean(ref.id)||defaultId;
+    if(!rawId)return '';
+    const id=provider==='library'||rawId.startsWith(provider+':')?rawId:provider+':'+rawId;
+    const previous=tracks.get(id);
+    if(!previous||(!previous.title&&v.title)){
+      let url=clean(ref.sourceUrl||v.sourceUrl);
+      const video=clean(ref.officialVideoId)||(provider==='youtube'?rawId.replace(/^youtube:/,''):'');
+      if(/^[\w-]{11}$/.test(video))url='https://www.youtube.com/watch?v='+video;
+      if(!/^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|audius\.co|soundcloud\.com|music\.apple\.com|spotify\.com|jamendo\.com|wikimedia\.org)\//i.test(url)) url='';
+      tracks.set(id,{id,title:clean(v.title||ref.title),artist:clean(v.artist||ref.artist),album:clean(v.album||ref.album),
+        genre:clean(v.genre||ref.genre),year:Math.trunc(number(v.year)),duration:number(v.duration||ref.duration),
+        bpm:number(v.bpm),favorite:v.favorite===true||fav.has(id),link:url,aliases:[]});
+    }
+    return id;
+  }
+  arr(obj.tracks).forEach(t=>read(t,''));
+  for(const [i,p] of arr(obj.playlists).entries()){
+    if(!p||p.deleted||!clean(p.name||p.title))continue;
+    const kind=p.entries||p.items?'Lyra':p.tracks?'Perso':p.fromFolder?'Dossier':'Site';
+    const id='import/'+kind+'/'+(clean(p.id||p.sourceId).replace(/^lyra-/,'')||i+'-'+clean(p.name));
+    const entries=[p.entries,p.items,p.tracks,p.trackIds].find(x=>arr(x).length)||[];
+    const trackIds=entries.map((v,k)=>read(v,id+'/'+k)).filter(Boolean);
+    playlists.push({id,name:clean(p.name||p.title),kind,trackIds});
+  }
+  return {tracks:[...tracks.values()],playlists,automix:typeof obj.settings?.automix==='boolean'?obj.settings.automix:undefined};
+}
+// File paths originate exclusively in the app. A JSON export can only describe references.
+function merge(raw) {
+  const {db,audio,exports}=JSON.parse(raw);
+  const known=new Map(db.tracks.map(t=>[t.id,t])), lists=new Map(db.playlists.map(p=>[p.id,p]));
+  let automix=db.automix;
+  const aliases=new Map();
+  function register(t){for(const id of arr(t.aliases))aliases.set(id,t.id)}
+  db.tracks.forEach(register);
+  function add(t) {
+    let prev=known.get(aliases.get(t.id)||t.id);
+    if(!prev){known.set(t.id,t); register(t);return}
+    if(t.file&&!prev.file)Object.assign(prev,{file:t.file,cover:t.cover,lyrics:t.lyrics});
+    for(const k of ['artist','title','album','genre','duration','bpm','year','link','cover','lyrics'])if(!prev[k]&&t[k])prev[k]=t[k];
+    if(t.favorite)prev.favorite=true;
+  }
+  for(const raw of exports) {
+    const restored=unpack(raw);
+    restored.tracks.forEach(add);
+    for(const p of restored.playlists) {
+      // Preserve local edits on re-import. Append only new references.
+      const prev=lists.get(p.id);
+      if(!prev)lists.set(p.id,p);
+      else {
+        const ids=new Set(prev.trackIds.map(id=>aliases.get(id)||id));
+        prev.trackIds.push(...p.trackIds.filter(id=>!ids.has(aliases.get(id)||id)));
+      }
+    }
+    if(typeof restored.automix==='boolean')automix=restored.automix;
+  }
+  for(const t of audio){
+    add(t);
+    if(t.group){
+      const id='folder/'+t.group;
+      if(!lists.has(id)) lists.set(id,{id,name:t.group,kind:'Dossier',trackIds:[]});
+      const p=lists.get(id);
+      if(!p.trackIds.includes(t.id))p.trackIds.push(t.id);
+    }
+  }
+  const index=new Map();
+  for(const t of known.values())if(t.file){
+    const k=keyOf(t);
+    if(!index.has(k))index.set(k,[]);
+    index.get(k).push(t);
+  }
+  for(const t of known.values())if(!t.file&&t.title&&t.artist){
+    const matches=(index.get(keyOf(t))||[]).filter(s=>!s.duration||!t.duration||Math.abs(s.duration-t.duration)<=8);
+    if(matches.length!==1)continue;
+    const local=matches[0];
+    local.aliases=[...new Set([...arr(local.aliases),t.id,...arr(t.aliases)])];
+    register(local);known.delete(t.id);add(t);
+  }
+  for(const p of lists.values())p.trackIds=p.trackIds.map(id=>aliases.get(id)||id);
+  return JSON.stringify({tracks:[...known.values()],playlists:[...lists.values()],automix});
+}
+function discover(raw){
+  const db=JSON.parse(raw);
+  db.tracks=db.tracks.filter(t=>t.file);
+  return JSON.stringify(AuralisMixes.build(db).map(m=>({id:'mix/'+m.id,name:m.title,detail:m.description,kind:m.section,trackIds:m.trackIds})));
+}
+function recommend(raw){
+  let {db,query,hints}=JSON.parse(raw);
+  const q=normalizeText(query), words=s=>normalizeText(s).split(' ').filter(Boolean);
+  const count=Number(q.match(/\b(\d{1,3}) (?:titres?|morceaux?|brani|canzon[ei]|sons?|pezzi|chansons?)\b/)?.[1]||30);
+  const time=q.match(/\b(?:annees?|anni) (?:19|20)?(\d{2})\b/);
+  const decade=time?+time[1]+(+time[1]<40?2000:1900):0;
+  const year=decade?0:+(q.match(/\b(?:19|20)\d{2}\b/)?.[0]||0);
+  const no=Array.from(q.matchAll(/(?:sans|sauf|senza|tranne|pas de) (\w+)/g),m=>m[1]);
+  const positive=q.replace(/(?:sans|sauf|senza|tranne|pas de) \w+/g,'');
+  const fav=/favori|aime|preferit|piaciut/.test(positive);
+  const groups=[
+    ['italien italienne italiennes italiens italiano italiana italiane italiani italia','italian italiane italie italia italiana italiano italy italo ramazzotti pausini celentano caparezza zucchero vasco maneskin gigi jovanotti mengoni mahmood annalisa'],
+    ['francais francaise francaises francese francesi francophone','francais francaise france francophone french jul stromae angele gims orelsan indochine soprano sardou zaz cabrel'],
+    ['fete soiree danser festa ballare discoteca bouger','dance party club festa disco house dancefloor techno electro soiree remix'],
+    ['doux douce calme relax calme tranquille rilassante tranquilla tranquillo chill dormir piano','acoustic acoustique chill piano ballad relax jazz calm calme lofi soft douce lenta'],
+    ['amour love romantique romantica','love amour romantique romantica amore ballade'],
+    ['sport courir correre palestra workout energie allenamento','sport techno edm rock gym workout dance running fast'],
+    ['etudier reviser focus concentration studiare studio','study piano instrumental lofi focus ambient'],
+    ['rap hiphop','rap hiphop trap jul ninho pnl orelsan booba eminem'],
+    ['ete vacances estate spiaggia','summer ete plage estate beach dance tropical reggae'],
+  ];
+  const positiveWords=words(positive);
+  const chosen=groups.filter(([a])=>words(a).some(w=>positiveWords.includes(w)));
+  const stop=words('une un du des de les mes tes avec dans pour qui que en a la le et ou sur par moi me mets fais donne playlist musique musiques titre titres chanson chansons morceau morceaux son sons annees cree creer je veux stp tous toutes au il l d una crea voglio per di da un in gli le della dei canzoni canzone brani i mia musica con mi fammi anni del e solo preferiti favoris mp3');
+  const tokens=positiveWords.filter(w=>!stop.includes(w)&&!chosen.some(([a])=>words(a).includes(w))&&!/^\d+$/.test(w));
+  const map=new Map();
+  for(const p of db.playlists)for(const id of p.trackIds)map.set(id,(map.get(id)||'')+' '+p.name);
+  const extra=words(hints||'').slice(0,30);
+  const pool=db.tracks.filter(t=>t.file);
+  const artists=new Set(pool.map(t=>normalizeText(t.artist)).filter(a=>a&&(' '+positive+' ').includes(' '+a+' ')));
+  let result=[];
+  for(const t of pool){
+    const text=normalizeText([t.title,t.artist,t.album,t.genre,t.year||'',map.get(t.id)].join(' '));
+    const bag=new Set(words(text));
+    if((fav&&!t.favorite)||no.some(w=>bag.has(w)))continue;
+    const y=t.year||Number(text.match(/\b(?:19|20)\d{2}\b/)?.[0]);
+    if(decade&&(!(y>=decade&&y<decade+10)&&!bag.has(String(decade))&&!text.includes('anni '+decade%100)&&!text.includes('annees '+decade%100))) continue;
+    if(year&&y!==year)continue;
+    if(artists.size&&!artists.has(normalizeText(t.artist)))continue;
+    let score=t.favorite?0.25:0;
+    for(const [pattern,synonyms] of chosen) {
+      const match=words(pattern+' '+synonyms).some(w=>bag.has(w));
+      if((pattern.startsWith('italien')||pattern.startsWith('francais'))&&!match){score=-1000;break}
+      if(match)score+=5;
+    }
+    if(score<0)continue;
+    score+=tokens.filter(w=>bag.has(w)).length*4+extra.filter(w=>bag.has(w)).length*2;
+    if(score<1&&!fav&&!decade&&!year&&(chosen.length||tokens.length>0))continue;
+    result.push({id:t.id,score:score+Math.random()*.2});
+  }
+  return JSON.stringify(result.sort((a,b)=>b.score-a.score).slice(0,Math.min(200,count)).map(t=>t.id));
+}

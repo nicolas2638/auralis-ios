@@ -10,13 +10,24 @@ targets:
     type: application
     platform: iOS
     sources: [Auralis]
+    info:
+      path: Auralis/Info.plist
+      properties:
+        CFBundleDisplayName: Auralis
+        CFBundleShortVersionString: '3.0.0'
+        CFBundleVersion: '300'
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSCameraUsageDescription: Scanne le QR code affiché sur ton PC pour importer ta musique.
+        NSLocalNetworkUsageDescription: Copie les titres depuis ton PC et accède à son assistant local si tu le souhaites.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: be.auralis.music
         TARGETED_DEVICE_FAMILY: '1'
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIBackgroundModes: audio
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Auralis
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
