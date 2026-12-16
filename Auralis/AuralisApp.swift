@@ -108,10 +108,15 @@ final class MusicLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
             if favorites.contains(song.id) { points += 1 }
             return points
         }
-        let ranked = songs.map { ($0, score($0)) }.sorted { a, b in
-            a.1 == b.1 ? a.0.title.localizedStandardCompare(b.0.title) == .orderedAscending : a.1 > b.1
+        let scored: [(song: Song, points: Int)] = songs.map { song in
+            (song: song, points: score(song))
         }
-        generated = Array(ranked.filter { $0.1 > 0 }.prefix(max(1, min(number, 100))).map { $0.0 })
+        let matches = scored.filter { item in item.points > 0 }
+        let ranked = matches.sorted { left, right in
+            if left.points != right.points { return left.points > right.points }
+            return left.song.title.localizedStandardCompare(right.song.title) == .orderedAscending
+        }
+        generated = ranked.prefix(max(1, min(number, 100))).map { item in item.song }
     }
     func pause() { player?.pause(); playing = false; updateNowPlaying() }
     func resume() { player?.play(); playing = player?.isPlaying ?? false; updateNowPlaying() }
@@ -202,11 +207,12 @@ struct MusicHome: View {
                 }.pickerStyle(.segmented).padding()
                 List {
                     if filtered.isEmpty {
-                        ContentUnavailableView(
-                            music.songs.isEmpty ? "Ajoute tes musiques" : "Aucun résultat",
-                            systemImage: "music.note.list",
-                            description: Text(music.songs.isEmpty ? "Appuie sur Ajouter pour importer tes MP3 depuis Fichiers." : "Essaie une autre recherche.")
-                        )
+                        VStack(spacing: 10) {
+                            Image(systemName: "music.note.list").font(.largeTitle)
+                            Text(music.songs.isEmpty ? "Ajoute tes musiques" : "Aucun résultat").font(.headline)
+                            Text(music.songs.isEmpty ? "Appuie sur Ajouter pour importer tes MP3 depuis Fichiers." : "Essaie une autre recherche.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
                     ForEach(filtered) { song in
                         HStack(spacing: 12) {
