@@ -1,0 +1,22 @@
+name: Auralis
+options:
+  bundleIdPrefix: be.auralis
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+    SWIFT_VERSION: '5.0'
+targets:
+  Auralis:
+    type: application
+    platform: iOS
+    sources: [Auralis]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: be.auralis.music
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIBackgroundModes: audio
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Auralis
+        CODE_SIGN_STYLE: Manual
