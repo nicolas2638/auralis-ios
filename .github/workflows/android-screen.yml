@@ -1,0 +1,63 @@
+name: Test du lecteur Android
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Numéro de la compilation Android à tester
+        required: false
+        type: string
+  push:
+    branches: [auralis-studio]
+    paths: ['.github/workflows/android-screen.yml', 'DeviceCheck/**']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identifier la compilation réussie de la branche
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN: ${{ inputs.build }}
+        run: |
+          set -eu
+          id="$INPUT_RUN"
+          if [[ -z "$id" ]]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=auralis-studio&status=success&per_page=50" --jq '[.workflow_runs[] | select(.path==".github/workflows/studio-android.yml")] | first | .id')
+          fi
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Auralis-Android
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+      - name: Démarrage et vérification sur Android 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum Auralis-4.0.0-Android.apk
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chown "$(id -un)" /dev/kvm
+          sdkmanager --install 'system-images;android-34;google_apis;x86_64' > image.log
+          echo no | avdmanager create avd --force --name Auralis --package 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          emulator -avd Auralis -no-snapshot -no-boot-anim -no-window -noaudio -gpu swiftshader_indirect -cores 2 -memory 3072 > emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 250 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 emulator.log; exit 1; }
+          adb shell input keyevent 82
+          adb install -r Auralis-4.0.0-Android.apk
+          adb shell am start -W -n be.auralis.studio/be.auralis.music.Home
+          python3 DeviceCheck/launch.py || { adb logcat -d -t 1600 | grep -Ei 'AndroidRuntime|chromium.*CONSOLE|FATAL EXCEPTION' | tail -25; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Test-ecran-Android
+          path: 'check-*.png'
+          if-no-files-found: ignore
+          retention-days: 2
