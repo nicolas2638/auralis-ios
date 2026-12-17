@@ -237,8 +237,8 @@ internal sealed class PlayerWindow : Form
                     break;
                 case "folder":
                     if (scanning) break;
-                    using (var dialog = new FolderBrowserDialog { Description = "Choisis le dossier contenant tes morceaux. Auralis inclut ses sous-dossiers.", ShowNewFolderButton = false, SelectedPath = Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.MyMusic) })
-                        if (dialog.ShowDialog(this)==DialogResult.OK) await Scan(dialog.SelectedPath);
+                    var choice = FolderPicker.Choose(this,folder);
+                    if (choice!=null) await Scan(choice);
                     break;
                 case "refresh": if (folder.Length>0) await Scan(folder); break;
                 case "save":
@@ -268,7 +268,11 @@ internal sealed class PlayerWindow : Form
                         await Task.Delay(350);
                         using (var file = File.Create(Path.Combine(Program.Output, "preview.png")))
                             await ui.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
-                        if (m.data == "PASS" && File.Exists(statePath)) Program.Result=0;
+                        if (m.data == "PASS" && File.Exists(statePath))
+                        {
+                            Program.Log("WAV and MP3 decoded. ID3, collections, data export and profile checks passed.");
+                            Program.Result=0;
+                        }
                         Close();
                     }
                     break;
@@ -370,10 +374,20 @@ internal sealed class PlayerWindow : Form
                 lyraPlaying=web.IsDocumentPlayingAudio;
                 Tell(new {type="online", playing=lyraPlaying, closed=false});
             };
+            if (Program.Test)
+            {
+                if (web.Settings.IsWebMessageEnabled || web.Settings.AreHostObjectsAllowed || env.UserDataFolder==local.UserDataFolder
+                    || !IsLyra(LyraUrl) || IsLyra("https://listen.lyramusic.app.example.invalid/") || !view.Visible || view.Width<300)
+                    throw new Exception("Invalid second profile or layout");
+                Program.Log("Isolated WebView2 initialized. Native bridge disabled. No remote login.");
+                Tell(new {type="isolationPassed"});
+                return;
+            }
             web.Navigate(LyraUrl);
         }
-        catch (Exception)
+        catch (Exception err)
         {
+            if (Program.Test) { Program.Report(err); return; }
             if (view==lyra) { CloseLyra(); Tell(new {type="notice", text="Impossible d’ouvrir Lyra. Réessaie ou utilise le navigateur."}); }
         }
     }

@@ -44,7 +44,7 @@ $out='Auralis-3.1.0-Windows.exe'
 $flags=@('/nologo','/target:winexe','/platform:x64','/optimize+','/deterministic+','/langversion:latest','/utf8output','/codepage:65001',
     '/win32icon:Auralis.ico','/win32manifest:Windows/app.manifest','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Core.dll',
     "/r:$core","/r:$forms","/resource:$core,Microsoft.Web.WebView2.Core.dll","/resource:$forms,Microsoft.Web.WebView2.WinForms.dll",
-    "/resource:$loader,WebView2Loader.dll",'/resource:Auralis.html,Auralis.html',"/out:$out",'Windows/Program.cs','Windows/MusicIndex.cs')
+    "/resource:$loader,WebView2Loader.dll",'/resource:Auralis.html,Auralis.html',"/out:$out",'Windows/Program.cs','Windows/MusicIndex.cs','Windows/FolderPicker.cs')
 & $csc @flags
 if ($LASTEXITCODE) {throw "Compile failed"}
 Get-FileHash $out -Algorithm SHA256 | ForEach-Object { Write-Output ("AURALIS_SHA256="+$_.Hash) }

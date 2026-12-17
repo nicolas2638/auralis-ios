@@ -27,7 +27,7 @@ const glyphs={
  save:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',up:'M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4',
  minus:'M5 12h14',edit:'M4 16v4h4L21 7l-4-4L4 16ZM14 6l4 4'
 };
-const svg=n=>`<svg class="${n}" viewBox="0 0 24 24" fill="${['play','pause','next','prev'].includes(n)?'currentColor':'none'}" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[n]}"/></svg>`;
+const svg=n=>`<svg class="i-${n}" viewBox="0 0 24 24" fill="${['play','pause','next','prev'].includes(n)?'currentColor':'none'}" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[n]}"/></svg>`;
 document.querySelectorAll('[data-i]').forEach(x=>x.insertAdjacentHTML('afterbegin',svg(x.dataset.i)));
 const tool=(a,icon,title,i='',cls='')=>`<button data-a="${a}" data-id="${encode(i)}" title="${encode(title)}" aria-label="${encode(title)}" class="icon ${cls}">${svg(icon)}</button>`;
 const btn=(a,icon,text,style='secondary')=>`<button class="${style}" data-a="${a}">${icon?svg(icon):''}${encode(text)}</button>`;
@@ -432,19 +432,24 @@ document.addEventListener('keydown',e=>{
 });
 async function selftest(){
   try{
-    if(library.length!==1||library[0].artist!=='Auralis'||document.querySelectorAll('.song').length!==1)throw Error('index');
-    const res=await fetch('/audio/'+library[0].file);
-    if(!res.ok)throw Error('stream');
+    const wav=library.find(t=>t.title==='Piano calme'),mp3=library.find(t=>t.title==='Été en Italie');
+    if(library.length!==2||wav?.artist!=='Auralis'||!mp3||document.querySelectorAll('.song').length!==2)throw Error('index');
     const audio=new OfflineAudioContext(1,16000,8000);
-    const decoded=await audio.decodeAudioData(await res.arrayBuffer());
-    if(decoded.duration!==2||!decoded.getChannelData(0).some(x=>x>0))throw Error('decode');
+    async function decode(t){
+      const res=await fetch('/audio/'+t.file);
+      if(!res.ok)throw Error('stream');
+      return audio.decodeAudioData(await res.arrayBuffer());
+    }
+    const decoded=await decode(wav);
+    if(decoded.duration!==2||!decoded.getChannelData(0).some(x=>x>0))throw Error('WAV');
+    const silent=await decode(mp3);
+    if(silent.duration<1||silent.duration>2)throw Error('MP3');
     if((await fetch('/audio/unknown')).status!==404)throw Error('unknown file');
-    favorite(library[0]);go('fav');if(view.length!==1)throw Error('favorite');
+    favorite(wav);go('fav');if(view.length!==1)throw Error('favorite');
     go('mix');makeMix('Musica calma piano');if(!view.length)throw Error('query');
-    create('Essai',[library[0].id]);const b=unpack(exportLists());
-    if(!b.tracks[0].favorite||b.playlists[0].trackIds[0]!==library[0].id)throw Error('backup');
-    go('library');
-    send('test',{data:'PASS'});
+    create('Essai',[wav.id]);const b=unpack(exportLists());
+    if(!b.tracks.find(t=>t.id===wav.id)?.favorite||b.playlists[0].trackIds[0]!==wav.id)throw Error('backup');
+    go('lyra');
   }catch(err){send('test',{data:String(err)+' '+err.stack})}
 }
 window.chrome.webview.addEventListener('message',async event=>{
@@ -457,6 +462,8 @@ window.chrome.webview.addEventListener('message',async event=>{
         offline=true;
       }
       rebuild();render();
+    }else if(m.type==='isolationPassed'&&testing){
+      send('closeLyra');go('library');send('test',{data:'PASS'});
     }else if(m.type==='scanning'){
       scanText=m.count?m.count+' titres analysés…':'Recherche des fichiers audio…';
       if(tab==='library'&&!selected)render();

@@ -12,7 +12,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .secondary{background:#ffffff0d;border:1px solid #ffffff1a}.secondary:hover{background:#ffffff1a}
 .icon{padding:6px;color:var(--dim);border-radius:50%;width:32px;height:32px;flex-shrink:0}
 .icon svg,.primary svg,.secondary svg{width:18px;height:18px}
-.on,.icon.on{color:var(--mint)}.on svg.heart{fill:currentColor}
+.on,.icon.on{color:var(--mint)}.on svg.i-heart{fill:currentColor}
 aside{background:#0b0d11;display:flex;flex-direction:column;border-right:1px solid var(--line);padding:0 14px;min-height:0;overflow-y:auto}
 .brand,.row,.now,.controls,.timeline,.right,.search,header,.actions,.meta{display:flex;align-items:center}
 .row,header{justify-content:space-between}

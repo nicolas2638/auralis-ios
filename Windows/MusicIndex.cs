@@ -180,6 +180,20 @@ internal sealed class MusicIndex
             writer.Write(Encoding.ASCII.GetBytes("data")); writer.Write(32000);
             for (int i=0; i<16000; i++) writer.Write((short)(500*Math.Sin(i*2*Math.PI*440/8000)));
         }
+        // Fifty silent MPEG-1 Layer III frames with a small ID3v2.3 title tag.
+        using (var w=new BinaryWriter(File.Create(Path.Combine(dir,"Auralis - Test.mp3"))))
+        {
+            var title=Encoding.UTF8.GetBytes("Été en Italie");
+            w.Write(new byte[]{73,68,51,3,0,0,0,0,0,(byte)(11+title.Length)});
+            w.Write(Encoding.ASCII.GetBytes("TIT2"));
+            w.Write(new byte[]{0,0,0,(byte)(title.Length+1),0,0,3});
+            w.Write(title);
+            for (int i=0;i<50;i++)
+            {
+                w.Write(new byte[]{255,251,144,192});
+                w.Write(new byte[413]);
+            }
+        }
         return dir;
     }
 }

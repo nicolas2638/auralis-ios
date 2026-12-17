@@ -23,4 +23,4 @@ Avec Visual Studio 2022 ou plus récent, les outils .NET Framework, NuGet et Nod
     ./Windows/build.ps1
     Start-Process ./Auralis-3.1.0-Windows.exe -ArgumentList --self-test -Wait
 
-Le test démarre l’exécutable dans un profil temporaire. Il génère un WAV synthétique, vérifie son décodage, les favoris et les listes sans charger Lyra.
+Le test démarre l’exécutable dans un profil temporaire. Il génère un WAV et un MP3 synthétiques, vérifie le décodage, les tags ID3, les favoris, les listes et l’isolation du volet web sans contacter Lyra.
