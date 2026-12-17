@@ -188,7 +188,10 @@ public class Player extends android.service.media.MediaBrowserService {
    p.setOnCompletionListener(mp->{if(mp==p){if(repeat==2)start(i,0);else if(i+1<q.length()||repeat==1)start((i+1)%q.length(),0);else{p.seekTo(0);pause();}}});
    String title=song.optString("title"),artist=song.optString("artist");
    session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title).putString(MediaMetadata.METADATA_KEY_ARTIST,artist).putLong(MediaMetadata.METADATA_KEY_DURATION,duration).build());
-   session.setActive(true);notifySong(title,artist);resume();if(playing())remember(true);
+   session.setActive(true);notifySong(title,artist);resume();if(playing()){
+    remember(true);
+    LyricsCache.get(this).lookup(id,title,artist,duration,false);
+   }
   }catch(Exception e){next.release();stopSelf();}
  }
  void resume(){if(p!=null&&audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){lastCount=SystemClock.elapsedRealtime();p.start();update();}}

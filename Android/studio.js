@@ -33,10 +33,11 @@ function studioView(){
  <section><b>Écoute locale</b>
  <p>Le DJ utilise ton historique, tes favoris et les rythmes disponibles.</p>
  <div class="row"><button class="primary" onclick="dj()">DJ personnel</button><button onclick="large()">Grandes commandes</button></div>
- <button class="wide" onclick="kara()">Karaoké · LRC</button></section>
+ <button class="wide" onclick="kara()">Paroles · Karaoké</button></section>
  <section><b>Égaliseur</b><p>${active.eq===false?'Égaliseur indisponible sur cette sortie.':now?[now.bpm?now.bpm+' BPM':'',toneLabel(now.tone)].filter(Boolean).join(' · '):'Pour les morceaux de cet appareil'}</p>
  ${['Basses','Voix','Aigus'].map((name,i)=>`<label class="row"><small class="fix">${name}</small><input type="range" min="-9" max="9" value="${config.eq[i]}" oninput="band(${i},this)"><small class="fix" id="db${i}">${config.eq[i]} dB</small></label>`).join('')}
  <div class="row"><button class="${config.normalize?'on':''}" onclick="config.normalize=!config.normalize;saveSettings();draw()">Volume équilibré</button><button onclick="config.eq=[0,0,0];saveSettings();draw()">Réinitialiser</button></div></section>
+ ${lyricPrefs()}
  <section><b>Minuterie de sommeil</b><div class="row">${[15,30,60].map(n=>`<button onclick="Device.timer(${n});draw()">${n} min</button>`).join('')}</div>
  ${end>Date.now()?`<button class="wide" onclick="Device.timer(0);draw()">Annuler l’arrêt de ${new Date(end).toLocaleTimeString()}</button>`:''}</section>
  <section><b>Transfert Wi-Fi</b>${paired?`<p>${pcTotal} titres sur le PC. Les originaux restent en place.</p>
@@ -63,28 +64,61 @@ function large(){
  if(!active.id&&all.length){selection=all;play(0)}
  dialog('<div id="large"><small>GRANDES COMMANDES</small><h2 id="bigTitle"></h2><div class="row"><button onclick="ctrl(\'prev\')">⏮</button><button id="bigPlay" class="primary" onclick="ctrl(\'toggle\')">▶</button><button onclick="ctrl(\'next\')">⏭</button></div></div>');updateStudio();
 }
+let wordsKey='',wordsData={},wordsLines=[];
+function lyricPrefs(){
+ const on=Device.autoLyrics?.()??true;
+ return `<section><b>Paroles hors ligne</b>
+ <p>Pour les titres sans paroles, seuls le titre et l’artiste sont envoyés à LRCLIB. Les textes trouvés restent sur ce téléphone.</p>
+ <button class="wide ${on?'on':''}" onclick="Device.toggleLyrics(${!on});draw()">Paroles automatiques · ${on?'Oui':'Non'}</button>
+ <button class="wide" onclick="clearWords()">Effacer les textes LRCLIB</button></section>`;
+}
+function clearWords(){
+ dialog('<p>Effacer uniquement les paroles téléchargées sur ce téléphone ? Les fichiers LRC importés resteront disponibles.</p><button onclick="Device.eraseLyrics();closeMenu();draw()">Effacer</button>');
+}
+function retryWords(){
+ const t=lookup.get(active.id);
+ if(!t)return;
+ Device.tryLyrics(t.id,t.title||'',t.artist||'',Math.round(active.d||t.duration*1000||0));wordsKey='';updateStudio();
+}
 function karaokeControls(){
- return `<button class="wide" onclick="lyricsId=active.id;Device.choose(4)">Importer un fichier .lrc</button>`;
+ return `<button id="tryWords" class="wide primary" onclick="retryWords()">Rechercher sur LRCLIB</button>
+ <button class="wide" onclick="lyricsId=active.id;Device.choose(4)">Importer un fichier .lrc</button>`;
 }
 function kara(){
- if(!active.id)return dialog('Lance un fichier audio avant le karaoké.');
- dialog('<small id="lyricTitle"></small><h2 id="lyricLine"></h2><p id="afterLine"></p>'+karaokeControls());updateStudio()
+ if(!active.id)return dialog('Lance un fichier audio avant d’afficher les paroles.');
+ wordsKey='';
+ dialog('<small id="lyricTitle"></small><small id="wordsStatus"></small><h2 id="lyricLine"></h2><p id="afterLine"></p><div id="plainWords" hidden></div>'+karaokeControls());updateStudio()
 }
 function lyricsLoaded(raw){
  const lines=timedLyrics(raw);
  if(!lines.length)return dialog('Pas de repères de temps dans ce fichier.');
- db.lrc=db.lrc||{};db.lrc[lyricsId]=lines;save();kara();
+ db.lrc=db.lrc||{};db.lrc[lyricsId]=lines;save();Device.manualLyrics(lyricsId);kara();
 }
 function updateStudio(){
  if($('bigTitle')){$('bigTitle').textContent=lookup.get(active.id)?.title||'Sélectionne un titre';$('bigPlay').textContent=active.on?'Ⅱ':'▶'}
- if($('lyricLine')){
-  const lines=db.lrc?.[active.id]||[];
-  let i=0;while(i<lines.length&&lines[i].s<=active.t/1000)i++;
-  $('lyricTitle').textContent=lookup.get(active.id)?.title||'';
-  $('lyricLine').textContent=lines[i-1]?.words||(lines.length?'♪':'Ajoute tes paroles synchronisées');
-  $('afterLine').textContent=lines[i]?.words||'';
+ if($('lyricLine')&&$('menu').style.display==='flex'){
+  const id=active.id,key=id+'|'+Device.lyricsVersion();
+  if(key!==wordsKey){
+   wordsKey=key;
+   const own=db.lrc?.[id];
+   wordsData=own?.length?{status:'Fichier LRC personnel · Hors ligne'}:JSON.parse(Device.cachedLyrics(id));
+   wordsLines=own?.length?own:timedLyrics(wordsData.text||'');
+   $('lyricTitle').textContent=lookup.get(id)?.title||'';
+   $('wordsStatus').textContent=wordsData.status||'';
+   const plain=!wordsLines.length&&!!wordsData.text;
+   $('plainWords').hidden=!plain;
+   $('plainWords').textContent=plain?wordsData.text:'';
+   $('plainWords').scrollTop=0;
+   $('tryWords').hidden=!!(wordsData.text||own?.length);
+   $('tryWords').disabled=(wordsData.status||'').includes('Recherche sur');
+   $('lyricLine').hidden=$('afterLine').hidden=plain||!wordsLines.length;
+  }
+  let i=0;while(i<wordsLines.length&&wordsLines[i].s<=active.t/1000)i++;
+  $('lyricLine').textContent=wordsLines[i-1]?.words||'♪';
+  $('afterLine').textContent=wordsLines[i]?.words||'';
  }
 }
+
 function pcState(total,on){pcTotal=total;paired=on;go(6)}
 function syncPC(audio){Device.sync(audio?'audio':'lists',JSON.stringify(all.map(t=>t.id)))}
 function pushLists(){

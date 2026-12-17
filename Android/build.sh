@@ -26,9 +26,9 @@ zipalign -f -p 4 tmp/base.apk tmp/aligned.apk
 PASS=$(openssl rand -hex 25)
 export PASS
 keytool -genkeypair -storetype PKCS12 -keyalg RSA -keysize 3072 -dname "CN=Auralis Android Test" -alias local -keystore tmp/test.p12 -storepass:env PASS -validity 3650
-apksigner sign --ks tmp/test.p12 --ks-pass env:PASS --out Auralis-4.0.0-Android.apk tmp/aligned.apk
+apksigner sign --ks tmp/test.p12 --ks-pass env:PASS --out Auralis-4.1.0-Android.apk tmp/aligned.apk
 rm tmp/test.p12
-apksigner verify --verbose --print-certs Auralis-4.0.0-Android.apk
-aapt2 dump badging Auralis-4.0.0-Android.apk | head -15 || true
-unzip -t Auralis-4.0.0-Android.apk
-sha256sum Auralis-4.0.0-Android.apk
+apksigner verify --verbose --print-certs Auralis-4.1.0-Android.apk
+aapt2 dump badging Auralis-4.1.0-Android.apk | head -15 || true
+unzip -t Auralis-4.1.0-Android.apk
+sha256sum Auralis-4.1.0-Android.apk

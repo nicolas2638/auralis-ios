@@ -17,3 +17,16 @@ c.lyraInfo('Session refusée',false);assert.equal(elements.get('lyraRemote').hid
 c.go(6);assert(elements.get('top').innerHTML.includes('Minuterie'));
 c.dj();assert.equal(commands.pop()[0].title,'Italia');
 console.log('Android UI and Lyra routing OK');
+c.go(6);assert(elements.get('top').innerHTML.includes("Paroles automatiques"));
+let cachedCalls=0;
+c.Device.cachedLyrics=()=>{cachedCalls++;return JSON.stringify({text:'[00:00.01]Essai de lecture',status:'Hors ligne'})};
+c.Device.lyricsVersion=()=>1;
+vm.runInContext("active={id:'b'.repeat(64),t:1300};kara();updateStudio()",c);
+assert.equal(elements.get('lyricLine').textContent,'Essai de lecture');
+assert.equal(cachedCalls,1);
+c.Device.lyricsVersion=()=>2;
+c.Device.cachedLyrics=()=>JSON.stringify({text:'Essai <b> texte',status:'LRCLIB'});
+c.updateStudio();assert.equal(elements.get('plainWords').textContent,'Essai <b> texte');
+assert.equal(elements.get('plainWords').hidden,false);
+assert.equal(elements.get('tryWords').hidden,true);
+console.log("Android · Paroles synchronisées et texte, accès au cache OK");

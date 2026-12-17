@@ -49,6 +49,15 @@ public class Home extends Activity {
   if(code==88&&result.length>0&&result[0]==0)scanPC();
  }
  class Bridge {
+  @JavascriptInterface public boolean autoLyrics(){return LyricsCache.get(Home.this).enabled();}
+  @JavascriptInterface public void toggleLyrics(boolean value){LyricsCache.get(Home.this).enable(value);}
+  @JavascriptInterface public void eraseLyrics(){LyricsCache.get(Home.this).erase();}
+  @JavascriptInterface public String cachedLyrics(String id){return LyricsCache.get(Home.this).display(id);}
+  @JavascriptInterface public int lyricsVersion(){return LyricsCache.get(Home.this).version();}
+  @JavascriptInterface public void manualLyrics(String id){LyricsCache.get(Home.this).manual(id);}
+  @JavascriptInterface public void tryLyrics(String id,String title,String artist,int duration){
+   LyricsCache.get(Home.this).lookup(id,title,artist,duration,true);
+  }
   @JavascriptInterface public String journal(){return getSharedPreferences("studio",0).getString("listening","{}");}
   @JavascriptInterface public void forget(){runOnUiThread(()->{
    if(Player.active!=null)Player.active.history=new JSONObject();
