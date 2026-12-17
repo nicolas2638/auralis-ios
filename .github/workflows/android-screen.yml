@@ -7,7 +7,7 @@ on:
         required: false
         type: string
   push:
-    branches: [paroles-hors-ligne]
+    branches: [auralis-5]
     paths: ['.github/workflows/android-screen.yml', 'DeviceCheck/**']
 permissions:
   actions: read
@@ -29,7 +29,7 @@ jobs:
           set -eu
           id="$INPUT_RUN"
           if [[ -z "$id" ]]; then
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=paroles-hors-ligne&status=success&per_page=50" --jq '[.workflow_runs[] | select(.path==".github/workflows/studio-android.yml")] | first | .id')
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=auralis-5&status=success&per_page=50" --jq '[.workflow_runs[] | select(.path==".github/workflows/studio-android.yml")] | first | .id')
           fi
           [[ "$id" =~ ^[0-9]+$ ]]
           echo "run=$id" >> "$GITHUB_OUTPUT"
@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum Auralis-4.1.0-Android.apk
+          sha256sum Auralis-5.0.0-Android.apk
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chown "$(id -un)" /dev/kvm
           sdkmanager --install 'system-images;android-34;google_apis;x86_64' > image.log
@@ -62,8 +62,8 @@ jobs:
           trap 'adb emu kill || true' EXIT
           timeout 250 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMU_PID" || exit 1; sleep 3; done' || { tail -30 emulator.log; exit 1; }
           adb shell input keyevent 82
-          adb install -r Auralis-4.1.0-Android.apk
-          adb shell am start -W -n be.auralis.paroles/be.auralis.music.Home
+          adb install -r Auralis-5.0.0-Android.apk
+          adb shell am start -W -n be.auralis.five/be.auralis.music.Home
           python3 DeviceCheck/launch.py || { adb logcat -d -t 1600 | grep -Ei 'AndroidRuntime|chromium.*CONSOLE|FATAL EXCEPTION' | tail -25; exit 1; }
           bash DeviceCheck/lyrics.sh
       - uses: actions/upload-artifact@v4
