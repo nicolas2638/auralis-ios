@@ -20,7 +20,22 @@ public class Player extends android.service.media.MediaBrowserService {
  Handler handler=new Handler(Looper.getMainLooper());
  long deadline,lastSave,lastCount;
  int listenMillis;
- float level=1,previous=1;
+ float level=1,previous=1,rate=1,planned=1;
+ android.media.audiofx.Equalizer oldEQ;
+ void bass(android.media.audiofx.Equalizer e,float cut){
+  if(e==null)return;
+  try{
+   JSONArray a=read("settings").optJSONArray("eq");short[] span=e.getBandLevelRange();
+   int low=(a!=null?a.optInt(0):0)*100;
+   for(short n=0;n<e.getNumberOfBands();n++){
+    if(e.getCenterFreq(n)<300000)e.setBandLevel(n,(short)Math.max(span[0],Math.min(span[1],low-Math.round(1200*cut))));
+   }
+  }catch(Exception ignored){}
+ }
+ void speed(float target){
+  if(p==null||Math.abs(rate-target)<.0001)return;
+  try{p.setPlaybackParams(p.getPlaybackParams().setPitch(1).setSpeed(target));rate=target;}catch(Exception ignored){}
+ }
  android.media.audiofx.Equalizer eq;
  SharedPreferences prefs;
  JSONObject history;
@@ -88,7 +103,18 @@ public class Player extends android.service.media.MediaBrowserService {
     int d=(7*Math.abs((x>=12?(x+3)%12:x)-(y>=12?(y+3)%12:y)))%12;
     if(Math.min(d,12-d)>2)fadeMs=Math.min(2400,fadeMs);
   }
-  return Math.min(max,fadeMs);
+  fadeMs=Math.min(max,fadeMs);planned=1;
+  float left=prefs.getFloat("phase"+currentId,-1),right=prefs.getFloat("phase"+id,-1);
+  if(fadeMs>=2000&&left>=0&&right>=0&&bpm>0&&b>0){
+   double r=(double)bpm/b;
+   if(r>1.8)r/=2;else if(r<.56)r*=2;
+   if(Math.abs(r-1)<=.055){
+    planned=(float)r;
+    double period=60000.0/bpm,offset=(left-right/r)*1000;
+    fadeMs=(int)Math.round(duration-offset-Math.ceil((duration-fadeMs-offset)/period)*period);
+   }
+  }
+  return Math.max(0,fadeMs);
  }
  JSONArray catalog(){
   try{
@@ -168,7 +194,15 @@ public class Player extends android.service.media.MediaBrowserService {
   startForeground(1,new Notification.Builder(this,"music").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title).setContentText(artist).setContentIntent(open).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())).build());
  }
  boolean playing(){return p!=null&&p.isPlaying();}
- void endFade(){if(tail!=null){tail.release();tail=null;}if(p!=null)p.setVolume(level,level);}
+ void endFade(){
+  if(oldEQ!=null){oldEQ.release();oldEQ=null;}
+  if(tail!=null){tail.release();tail=null;bass(eq,0);}
+  if(p!=null){
+   if(rate!=1){boolean paused=!playing();speed(1);if(paused&&playing())p.pause();}
+   p.setVolume(level,level);
+  }
+  rate=1;
+ }
  void start(int at,int overlap){
   MediaPlayer next=new MediaPlayer();
   try{
@@ -177,6 +211,7 @@ public class Player extends android.service.media.MediaBrowserService {
    next.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
    next.setDataSource(new File(getFilesDir(),id).getPath());next.prepare();endFade();
    previous=level;
+   if(overlap>0){oldEQ=eq;eq=null;}
    if(eq!=null){eq.release();eq=null;}
    if(overlap>0){tail=p;next.setVolume(0,0);}else if(p!=null)p.release();
    fade=overlap;p=next;i=at;duration=p.getDuration();
@@ -189,6 +224,7 @@ public class Player extends android.service.media.MediaBrowserService {
    String title=song.optString("title"),artist=song.optString("artist");
    session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title).putString(MediaMetadata.METADATA_KEY_ARTIST,artist).putLong(MediaMetadata.METADATA_KEY_DURATION,duration).build());
    session.setActive(true);notifySong(title,artist);resume();if(playing()){
+    if(overlap>0){speed(planned);bass(eq,1);}
     remember(true);
     LyricsCache.get(this).lookup(id,title,artist,duration,false);
    }
@@ -222,14 +258,16 @@ public class Player extends android.service.media.MediaBrowserService {
    int pos=p.getCurrentPosition(),left=duration-pos;
    if(tail!=null){
     float f=Math.min(1,pos/(float)fade);
+    bass(eq,Math.max(0,1-2*f));bass(oldEQ,Math.min(1,2*f));
+    speed(1+(planned-1)*Math.min(1,2*(1-f)));
     if(f>=1||!tail.isPlaying())endFade();else{float old=previous*(float)Math.cos(f*Math.PI/2),fresh=level*(float)Math.sin(f*Math.PI/2);tail.setVolume(old,old);p.setVolume(fresh,fresh);}
    }else if(mix&&repeat!=2&&i+1<q.length()&&left>100&&left<=transitionMs())start(i+1,left);
    publish();
   }
-  handler.postDelayed(this,tail!=null?45:220);
+  handler.postDelayed(this,tail!=null||(playing()&&mix&&duration-p.getCurrentPosition()<11000)?35:220);
  }};
  public void onDestroy(){
-  remember(false);if(eq!=null)eq.release();
+  remember(false);if(eq!=null)eq.release();if(oldEQ!=null)oldEQ.release();
   handler.removeCallbacks(tick);unregisterReceiver(unplug);audio.abandonAudioFocusRequest(focus);
   if(tail!=null)tail.release();if(p!=null)p.release();session.release();active=null;state="{}";stopForeground(true);super.onDestroy();
  }

@@ -114,7 +114,7 @@ final class LyricsCache {
     con.setInstanceFollowRedirects(false);con.setConnectTimeout(8000);con.setReadTimeout(12000);
     con.setUseCaches(false);
     con.setRequestProperty("Accept","application/json");
-    con.setRequestProperty("User-Agent","Auralis v4.1.0 (https://github.com/nicolas2638/auralis-ios)");
+    con.setRequestProperty("User-Agent","Auralis v5.0.0 (https://github.com/nicolas2638/auralis-ios)");
     int code=con.getResponseCode();
     if(code==429||con.getHeaderField("Retry-After")!=null){
      long delayMs=1000L*Math.max(2,con.getHeaderFieldInt("Retry-After",120));

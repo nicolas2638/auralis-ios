@@ -16,6 +16,7 @@ import android.widget.Toast;
 
 public class Home extends Activity {
  WebView page;
+ Extras extra;
  Lyra lyra;
  android.util.AtomicFile db;
  volatile boolean importing;
@@ -29,11 +30,13 @@ public class Home extends Activity {
   page.setWebViewClient(new WebViewClient(){
    public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
   });
+  extra=new Extras(this);page.addJavascriptInterface(extra,"Plus");
   page.addJavascriptInterface(new Bridge(),"Device");
   setContentView(page);page.loadUrl("file:///android_asset/index.html");
  }
  public void onBackPressed(){page.evaluateJavascript("back()",null);}
- public void onDestroy(){samples.shutdownNow();cancelSync=true;lyra.clear();page.destroy();super.onDestroy();}
+ public void onStop(){super.onStop();if(extra!=null)extra.recording=false;}
+ public void onDestroy(){extra.closed=true;samples.shutdownNow();cancelSync=true;lyra.clear();page.destroy();super.onDestroy();}
  void post(String code){runOnUiThread(()->{if(!isDestroyed())page.evaluateJavascript(code,null);});}
  void notice(String t){runOnUiThread(()->Toast.makeText(this,t,Toast.LENGTH_LONG).show());}
  volatile Computer pc;
@@ -46,6 +49,10 @@ public class Home extends Activity {
  }
  public void onRequestPermissionsResult(int code,String[] perms,int[] result){
   super.onRequestPermissionsResult(code,perms,result);
+  if(code==96){
+   if(result.length>0&&result[0]==0)extra.record();else notice("Autorise le micro pour identifier un morceau.");
+   return;
+  }
   if(code==88&&result.length>0&&result[0]==0)scanPC();
  }
  class Bridge {
@@ -69,9 +76,9 @@ public class Home extends Activity {
    runOnUiThread(()->{if(Player.active!=null)Player.active.settings();});
   }
   @JavascriptInterface public String config(){return getSharedPreferences("studio",0).getString("settings","{}");}
-  @JavascriptInterface public void sound(String id,double gain,int bpm,int key){
+  @JavascriptInterface public void sound(String id,double gain,int bpm,int key,double phase){
    if(!id.matches("[0-9a-f]{64}"))return;
-   getSharedPreferences("studio",0).edit().putFloat("g"+id,(float)Math.max(.2,Math.min(1,gain))).putInt("b"+id,bpm).putInt("k"+id,key).apply();
+   getSharedPreferences("studio",0).edit().putFloat("g"+id,(float)Math.max(.2,Math.min(1,gain))).putInt("b"+id,bpm).putInt("k"+id,key).putFloat("phase"+id,(float)phase).apply();
    runOnUiThread(()->{if(Player.active!=null)Player.active.settings();});
   }
   @JavascriptInterface public void sample(String id){
@@ -151,6 +158,13 @@ public class Home extends Activity {
  }
  protected void onActivityResult(int mode,int result,Intent data){
   super.onActivityResult(mode,result,data);
+  if(mode==95){
+   if(result==RESULT_OK&&data!=null){
+    ArrayList<String> values=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+    if(values!=null&&!values.isEmpty())post("voiceResult("+JSONObject.quote(values.get(0))+")");
+   }
+   return;
+  }
   if(result!=RESULT_OK||data==null||importing)return;
   if(mode==88){
    new Thread(()->{
