@@ -2,6 +2,9 @@ package main
 
 import (
  "bytes"
+ "bufio"
+ "encoding/base64"
+ "sync"
  "crypto/ecdsa"
  "crypto/elliptic"
  "crypto/rand"
@@ -28,7 +31,7 @@ import (
 )
 
 type Entry struct { ID int; Name string; Group string; Size int64; Hash string }
-type Index struct {exports map[string][]byte;root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool}
+type Index struct {exports map[string][]byte;root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool; embedded bool; send sync.Mutex}
 // Only two explicit JSON exports beside the launcher are eligible. No filesystem paths from the phone.
 func readExports(dir string) map[string][]byte{
  exports:=make(map[string][]byte)
@@ -68,6 +71,14 @@ func (idx *Index)ServeHTTP(w http.ResponseWriter,r *http.Request){
  host,_,_:=net.SplitHostPort(r.RemoteAddr)
  if !idx.subnet.Contains(net.ParseIP(host)) || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+idx.token))!=1 {http.Error(w,"Acces refuse",403);return}
  w.Header().Set("Cache-Control","no-store")
+ if r.Method=="POST"&&r.URL.Path=="/share"&&idx.embedded{
+  data,err:=io.ReadAll(http.MaxBytesReader(w,r.Body,16*1024*1024))
+  var shape struct{Tracks []json.RawMessage; Playlists []json.RawMessage}
+  if err!=nil || json.Unmarshal(data,&shape)!=nil || shape.Tracks==nil || shape.Playlists==nil {http.Error(w,"Invalid collection",400);return}
+  idx.send.Lock();defer idx.send.Unlock()
+  fmt.Println("IMPORT "+base64.StdEncoding.EncodeToString(data))
+  w.WriteHeader(200);return
+ }
  if r.Method=="POST"&&r.URL.Path=="/mix"&&idx.ai{assistant(w,r);return}
  if r.Method!="GET"{http.Error(w,"Lecture seule",405);return}
  if r.URL.Path=="/exports"{
@@ -123,7 +134,16 @@ func run()error{
  cert:=&x509.Certificate{SerialNumber:big.NewInt(1),NotBefore:time.Now().Add(-time.Hour),NotAfter:time.Now().Add(24*time.Hour),IPAddresses:[]net.IP{subnet.IP},KeyUsage:x509.KeyUsageDigitalSignature,ExtKeyUsage:[]x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
  der,err:=x509.CreateCertificate(rand.Reader,cert,cert,&key.PublicKey,key);if err!=nil{return err}
  token:=make([]byte,32);rand.Read(token)
- idx:=&Index{root:root,token:hex.EncodeToString(token),subnet:subnet,ai:len(os.Args)>2&&os.Args[2]=="--ollama",entries:[]Entry{}}
+ embedded:=len(os.Args)>3&&os.Args[3]=="--desktop"
+ idx:=&Index{root:root,embedded:embedded,token:hex.EncodeToString(token),subnet:subnet,ai:len(os.Args)>2&&os.Args[2]=="--ollama",entries:[]Entry{}}
+ if embedded{
+  input:=bufio.NewReader(os.Stdin)
+  line,e:=input.ReadString('\n')
+  if e!=nil{return e}
+  raw,e:=base64.StdEncoding.DecodeString(strings.TrimSpace(line))
+  if e!=nil || !json.Valid(raw) || len(raw)>32*1024*1024{return fmt.Errorf("invalid snapshot")}
+  idx.exports=map[string][]byte{"state.json":raw}
+ }
  fmt.Println("AURALIS    /    Lecture seule\nDossier :",dir,"\nPreparation de la liste...")
  if err=idx.scan();err!=nil{return err}
  if len(os.Args)>3&&os.Args[3]=="--exports"{
@@ -131,9 +151,14 @@ func run()error{
   fmt.Printf("%d export(s) JSON disponible(s) dans Auralis.\n",len(idx.exports))
  }
  if len(idx.paths)==0&&len(idx.exports)==0{return fmt.Errorf("aucun fichier musical trouve")}
- listener,err:=tls.Listen("tcp4",subnet.IP.String()+":0",&tls.Config{MinVersion:tls.VersionTLS13,Certificates:[]tls.Certificate{{Certificate:[][]byte{der},PrivateKey:key}}});if err!=nil{return err}
+ listener,err:=tls.Listen("tcp4",subnet.IP.String()+":0",&tls.Config{MinVersion:tls.VersionTLS12,Certificates:[]tls.Certificate{{Certificate:[][]byte{der},PrivateKey:key}}});if err!=nil{return err}
  defer listener.Close()
  code:=fmt.Sprintf("auralis://pair?host=%s&pin=%x&token=%s",listener.Addr(),sha256.Sum256(der),idx.token)
+ if embedded{
+  png,e:=qr.Encode(code,qr.Medium,620)
+  if e!=nil{return e}
+  fmt.Println("PAIR "+base64.StdEncoding.EncodeToString(png))
+ }else{
  file,err:=os.CreateTemp("","Auralis-*.png");if err!=nil{return err}
  file.Close();defer os.Remove(file.Name())
  if err=qr.WriteFile(code,qr.Medium,620,file.Name());err!=nil{return err}
@@ -141,9 +166,11 @@ func run()error{
  if idx.ai{fmt.Println("Ollama local disponible si qwen3:8b est installe.")}
  if err=exec.Command("rundll32.exe","url.dll,FileProtocolHandler",file.Name()).Start();err!=nil{fmt.Println("QR :",file.Name())}
  fmt.Println("Appuie sur Entree pour fermer le partage.")
+ }
  server:=http.Server{Handler:idx,ReadHeaderTimeout:6*time.Second,ReadTimeout:20*time.Second,WriteTimeout:5*time.Minute,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
  go func(){fmt.Scanln();server.Close()}()
+ if embedded{time.AfterFunc(time.Hour,func(){server.Close()})}
  if err=server.Serve(listener);err!=http.ErrServerClosed{return err}
  return nil
 }
-func main(){if err:=run();err!=nil{fmt.Println("Auralis :",err,"\nAppuie sur Entree pour fermer.");fmt.Scanln()}}
+func main(){if err:=run();err!=nil{if len(os.Args)>3&&os.Args[3]=="--desktop"{fmt.Println("ERROR");return};fmt.Println("Auralis :",err,"\nAppuie sur Entree pour fermer.");fmt.Scanln()}}

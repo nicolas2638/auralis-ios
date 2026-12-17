@@ -1,5 +1,5 @@
 package main
-import("os";"net";"net/http/httptest";"testing";"path/filepath")
+import("os";"strings";"net";"net/http/httptest";"testing";"path/filepath")
 func TestTransfer(t *testing.T){
  dir:=t.TempDir();os.Mkdir(filepath.Join(dir,"album"),0700)
  os.WriteFile(filepath.Join(dir,"album","a.mp3"),[]byte("audio"),0600)
@@ -31,5 +31,19 @@ func TestExports(t *testing.T){
   w:=httptest.NewRecorder();idx.ServeHTTP(w,r)
   want:=200;if p!="/exports"&&p!="/exports/state.json"{want=404}
   if w.Code!=want{t.Fatal(p,w.Code)}
+ }
+}
+func TestMobileMerge(t *testing.T){
+ _,subnet,_:=net.ParseCIDR("192.168.1.0/24")
+ idx:=Index{subnet:subnet,token:"123",embedded:true}
+ for _,c:=range []struct{body,token string; want int}{
+  {"invalid","123",400},{"{}","123",400},
+  {"{\"playlists\":[],\"tracks\":[]}","wrong",403},
+  {"{\"playlists\":[],\"tracks\":[]}","123",200},
+ }{
+  r:=httptest.NewRequest("POST","/share",strings.NewReader(c.body))
+  r.RemoteAddr="192.168.1.2:9000";r.Header.Set("Authorization","Bearer "+c.token)
+  w:=httptest.NewRecorder();idx.ServeHTTP(w,r)
+  if w.Code!=c.want{t.Fatal(w.Code,c.want)}
  }
 }

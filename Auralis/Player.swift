@@ -3,7 +3,7 @@ import AVFoundation
 import MediaPlayer
 import JavaScriptCore
 
-final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
+final class Player:NSObject,ObservableObject {
     @Published var queue=[Song]()
     @Published var position=0
     @Published var current:Song?
@@ -16,11 +16,17 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     @Published var recent=UserDefaults.standard.stringArray(forKey:"recent") ?? []
     var automix=true {didSet{if !automix{endFade()}}}
     var maxFade:Double {let value=UserDefaults.standard.double(forKey:"seconds");return value>0 ? value:10}
-    private var audio:AVAudioPlayer?,tail:AVAudioPlayer?,network:AVPlayer?
+    private var audio:Deck?,tail:Deck?,network:AVPlayer?
     private var tick:Timer?
     private var counter=0
     private var resumeAfterCall=false
-    private var tracker:JSValue?
+    @Published var log=Journal.read()
+    @Published var sleepUntil:Date?
+    private var sleepTimer:Timer?
+    private var overlapSeconds=0.0
+    private var analyzing=Set<String>()
+    private var lastTick=0.0,partial=0.0
+    private var savedTime:TimeInterval=0
     private var plan:JSValue?
     private let js=JSContext()!
     private var fade=0.0
@@ -33,7 +39,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     override init(){
         super.init()
         if let url=Bundle.main.url(forResource:"Automix",withExtension:"txt"),let code=try? String(contentsOf:url,encoding:.utf8){
-            js.evaluateScript(code);plan=js.evaluateScript("AuralisAutomix.plan")
+            js.evaluateScript(code);plan=js.evaluateScript("transition")
         }
         try? session.setCategory(.playback,mode:.default)
         installControls()
@@ -117,43 +123,100 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     func shuffleRest(){
         if position+1<queue.count{queue[(position+1)...].shuffle()}
     }
+    func applySound(){
+        if let t=current {
+            let gain=log.normalize ? (log.analysis[t.id]?.gain ?? 1):1
+            audio?.configure(log.eq,level:gain)
+        }
+        log.save()
+    }
+    func checkpoint(){
+        if let t=current,let deck=audio{
+            log.last=t.id;log.offset=deck.currentTime
+        }
+        log.save()
+    }
+    func clearLog(){
+        log.seconds=[:];log.counts=[:];recent=[]
+        UserDefaults.standard.removeObject(forKey:"recent");log.save()
+    }
+    func restart(_ song:Song,library:[Song]){
+        let value=log.offset
+        play(library,from:song)
+        if current?.id==song.id{seek(value);checkpoint()}
+    }
+    func sleep(_ minutes:Int){
+        sleepTimer?.invalidate();sleepUntil=nil
+        guard minutes>0 else{return}
+        sleepUntil=Date().addingTimeInterval(Double(minutes*60))
+        sleepTimer=Timer.scheduledTimer(withTimeInterval:Double(minutes*60),repeats:false){[weak self] _ in self?.finishSleep()}
+    }
+    func finishSleep(){
+        sleepTimer?.invalidate();sleepUntil=nil;resumeAfterCall=false
+        if !hasWebAudio && playing {pause()}
+    }
+    private func analyze(_ t:Song){
+        guard let url=t.localURL,log.analysis[t.id]==nil,analyzing.insert(t.id).inserted else{return}
+        DispatchQueue.global(qos:.utility).async{[weak self] in
+            let result=SoundPrint.scan(url)
+            DispatchQueue.main.async{
+                guard let self else{return}
+                self.analyzing.remove(t.id)
+                if let result {
+                    self.log.analysis[t.id]=result
+                    if self.current?.id==t.id,t.bpm==0{self.bpm=result.bpm}
+                    self.applySound()
+                }
+            }
+        }
+    }
     private func start(_ n:Int,overlap:Double=0){
         guard queue.indices.contains(n) else{return}
         let song=queue[n]
         do{
             try session.setActive(true)
-            var local:AVAudioPlayer?, stream:AVPlayer?
+            var local:Deck?, stream:AVPlayer?
             if let url=song.localURL {
-                let p=try AVAudioPlayer(contentsOf:url)
-                p.delegate=self;p.isMeteringEnabled=true
-                guard p.prepareToPlay() else{throw Message("Format audio illisible.")}
+                let p=try Deck(url)
+                p.finished={ [weak self,weak p] in
+                    guard let self,let p else{return}
+                    if p === self.tail {self.tail=nil}
+                    if p === self.audio && self.playing && !self.hasWebAudio{self.next(auto:true)}
+                }
                 local=p
             } else if let url=song.stream {stream=AVPlayer(url:url)}
             else {throw Message("Ce titre attend son fichier audio.")}
             endFade()
             if overlap>0 {
-                tail=audio;tail?.setVolume(0,fadeDuration:overlap)
-                local?.volume=0
+                tail=audio;overlapSeconds=overlap
+                local?.node.volume=0
             } else {audio?.stop()}
             network?.pause();network=stream;audio=local
             issue=nil;position=n;current=song;elapsed=0;duration=local?.duration ?? song.duration
             artwork=nil;bpm=song.bpm;fade=0
-            tracker=js.evaluateScript("AuralisAutomix.createBeatTracker()")
+            partial=0
+            if local != nil {
+                if bpm==0{bpm=log.analysis[song.id]?.bpm ?? 0}
+                applySound();analyze(song)
+                if let next=upcoming,automix {analyze(queue[next])}
+            }
             if let cover=song.cover,let art=UIImage(contentsOfFile:Library.storage.appendingPathComponent(cover).path){
                 artwork=MPMediaItemArtwork(boundsSize:art.size){_ in art}
             }
-            recent=[song.id]+recent.filter{$0 != song.id}.prefix(39)
+            recent=[song.id]+recent.filter{$0 != song.id}.prefix(99)
             UserDefaults.standard.set(recent,forKey:"recent")
             resume()
-            if overlap>0{local?.setVolume(1,fadeDuration:overlap)}
+            if playing && local != nil{
+                log.counts[song.id,default:0]+=1;checkpoint()
+            }
         }catch{
             if overlap>0{fade=0;automix=false}
             else {pause()}
             issue="Lecture impossible · \(song.display)\n"+error.localizedDescription
         }
     }
-    private func endFade(){tail?.stop();tail=nil;audio?.volume=1}
-    func pause(){audio?.pause();network?.pause();endFade();playing=false;tick?.invalidate();tick=nil;info()}
+    private func endFade(){tail?.stop();tail=nil;overlapSeconds=0;audio?.node.volume=1}
+    func pause(){checkpoint();audio?.pause();network?.pause();endFade();playing=false;tick?.invalidate();tick=nil;info()}
     func toggle(){if playing{pause()}else{resume()}}
     func resume(){
         guard current != nil else{return}
@@ -164,6 +227,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
         else if let network {network.play();playing=true}
         if !playing {issue="Ce fichier audio ne peut pas être lu.";return}
         tick?.invalidate()
+        lastTick=ProcessInfo.processInfo.systemUptime
         let timer=Timer(timeInterval:0.05,repeats:true){[weak self] _ in self?.updateClock()}
         RunLoop.main.add(timer,forMode:.common);tick=timer
         info()
@@ -187,27 +251,31 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
         else{pause();seek(0)}
     }
     func select(_ n:Int){start(n)}
-    func audioPlayerDidFinishPlaying(_ player:AVAudioPlayer,successfully flag:Bool){
-        DispatchQueue.main.async{
-            if player === self.tail {self.tail=nil}
-            if player === self.audio && self.playing && !self.hasWebAudio{self.next(auto:true)}
-        }
-    }
     func updateClock(){
         guard playing else{return}
+        if let end=sleepUntil,Date()>=end{finishSleep();return}
         counter+=1
         if let p=audio{
             let time=p.currentTime
             if counter%6==0{elapsed=time}
-            guard automix,repeatMode != 2,let next=upcoming,queue[next].file != nil,p.isPlaying else{return}
-            if current?.bpm==0{
-                p.updateMeters()
-                tracker?.invokeMethod("sample",withArguments:[time,pow(10.0,Double(p.averagePower(forChannel:0))/20)])
+            if let t=current,p.isPlaying{
+                let now=ProcessInfo.processInfo.systemUptime
+                partial+=min(2,max(0,now-lastTick));lastTick=now
+                if partial>=1{log.seconds[t.id,default:0]+=Int(partial);partial-=floor(partial)}
+                if now-savedTime>=4{checkpoint();savedTime=now}
             }
+            if overlapSeconds>0{
+                let f=min(1,time/overlapSeconds)
+                p.node.volume=Float(sin(.pi*f/2));tail?.node.volume=Float(cos(.pi*f/2))
+                if f>=1{endFade()}
+            }
+            guard automix,repeatMode != 2,let next=upcoming,queue[next].file != nil,p.isPlaying else{return}
             if counter%10==0 || fade==0{
-                if let b=tracker?.forProperty("bpm")?.toDouble(),b.isFinite,b>0,b != bpm{bpm=b}
                 let target=queue[next]
-                let res=plan?.call(withArguments:[["duration":duration,"bpm":bpm],["duration":target.duration,"bpm":target.bpm]])
+                let a=log.analysis[current?.id ?? ""],b=log.analysis[target.id]
+                let left:[String:Double]=["duration":duration,"bpm":bpm,"tone":Double(a?.tone ?? -1)]
+                let right:[String:Double]=["duration":target.duration,"bpm":target.bpm>0 ? target.bpm:(b?.bpm ?? 0),"tone":Double(b?.tone ?? -1)]
+                let res=plan?.call(withArguments:[left,right])
                 fade=min(maxFade,res?.forProperty("seconds")?.toDouble() ?? 0)
             }
             let left=duration-time

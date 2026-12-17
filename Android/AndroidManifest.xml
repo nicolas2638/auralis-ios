@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="be.auralis.studio" android:versionCode="400" android:versionName="4.0.0">
+ <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.CAMERA"/>
+ <uses-feature android:name="android.hardware.camera" android:required="false"/>
+ <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+ <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+ <queries><package android:name="com.musicapp.lyra"/></queries>
+ <application android:label="Auralis 4" android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
+ <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
+ <activity android:name="be.auralis.music.PairCamera" android:screenOrientation="portrait" android:exported="false"/>
+ <activity android:name="be.auralis.music.Home" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+ <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+ </activity>
+ <service android:name="be.auralis.music.Player" android:foregroundServiceType="mediaPlayback" android:exported="true">
+   <intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter>
+ </service>
+ </application>
+</manifest>

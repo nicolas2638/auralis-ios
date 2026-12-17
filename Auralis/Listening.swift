@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UniformTypeIdentifiers
 
 func clock(_ s:Double)->String{let n=Int(max(0,min(s,864000)));return String(format:"%d:%02d",n/60,n%60)}
 struct MiniPlayer:View{
@@ -75,6 +76,7 @@ struct NowPlaying:View{
                             NavigationLink{QueueView()}label:{Label("File",systemImage:"list.bullet")}
                         }
                         Divider()
+                        NavigationLink{StudioPanel()}label:{Label("Son et minuterie",systemImage:"slider.horizontal.3")}
                         HStack{MixSwitch();if p.bpm>0{Text("\(Int(min(p.bpm,999))) BPM").font(.caption.monospacedDigit()).foregroundStyle(.secondary)}}
                         if let issue=p.issue{Text(issue).foregroundStyle(.orange).font(.caption)}
                     }.padding(24)
@@ -123,6 +125,8 @@ struct Lyrics:View{
     @EnvironmentObject var lib:Library
     @EnvironmentObject var p:Player
     @State var lines=[Line]()
+    @State var picking=false
+    @State var target=""
     @State var status=""
     var active:Int?{lines.last(where:{($0.time ?? .infinity)<=p.elapsed})?.id}
     var body:some View{
@@ -131,6 +135,7 @@ struct Lyrics:View{
                 VStack(alignment:.leading,spacing:16){
                     if let song=p.current{
                         Text(song.display).font(.title2.bold())
+                        Button("Importer un fichier .lrc"){target=song.id;picking=true}
                         if lines.isEmpty{
                             Text(status.isEmpty ? "Aucune parole intégrée. La recherche envoie le titre et l’artiste à LRCLIB.":status).foregroundStyle(.secondary)
                             Button("Chercher sur LRCLIB"){Task{await find(song)}}.disabled(status=="Recherche…")
@@ -142,7 +147,18 @@ struct Lyrics:View{
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding()
             }.onChange(of:active){id in if let id{withAnimation{proxy.scrollTo(id,anchor:.center)}}}
-        }.onAppear{reload()}.onChange(of:p.current?.id){_ in reload()}.navigationTitle("Paroles")
+        }.onAppear{reload()}.onChange(of:p.current?.id){_ in reload()}.navigationTitle("Karaoké")
+        .fileImporter(isPresented:$picking,allowedContentTypes:[.data]){res in
+            do{
+                let url=try res.get()
+                let ok=url.startAccessingSecurityScopedResource()
+                defer{if ok{url.stopAccessingSecurityScopedResource()}}
+                guard let index=lib.index[target],let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<250000 else{throw Message("Fichier trop grand.")}
+                let text=try String(contentsOf:url,encoding:.utf8)
+                guard parse(text).contains(where:{$0.time != nil}) else{throw Message("Fichier LRC sans repères de temps.")}
+                lib.db.tracks[index].lyrics=text;lib.save(false);reload()
+            }catch{lib.notice=error.localizedDescription}
+        }
     }
     func reload(){status="";lines=parse(p.current.flatMap{lib.song($0.id)?.lyrics ?? $0.lyrics} ?? "")}
     func parse(_ raw:String)->[Line]{

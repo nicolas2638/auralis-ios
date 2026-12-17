@@ -14,12 +14,17 @@ targets:
       path: Auralis/Info.plist
       properties:
         CFBundleDisplayName: Auralis
-        CFBundleShortVersionString: '3.1.0'
-        CFBundleVersion: '310'
+        CFBundleShortVersionString: '4.0.0'
+        CFBundleVersion: '400'
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: Auralis CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarScene
+                UISceneClassName: CPTemplateApplicationScene
         NSCameraUsageDescription: Scanne le QR code affiché sur ton PC pour importer ta musique.
         NSLocalNetworkUsageDescription: Copie les titres depuis ton PC et accède à son assistant local si tu le souhaites.
         NSAppTransportSecurity:

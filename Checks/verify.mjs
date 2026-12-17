@@ -29,3 +29,19 @@ console.log('OK · Import audio / state / perso / Lyra, doublons, liens, mixes, 
 const own={auralisVersion:3,automix:false,tracks:[meta],playlists:[{kind:'Perso',id:'u',name:'Test',trackIds:['a']}]};
 assert.deepEqual(merge(empty,[],own,own).playlists,own.playlists);
 assert(merge(empty,[],{playlists:[{id:'p',name:'Lyra',entries:[{title:'Test',appleMusic:{id:'34567',albumId:'1234'}}]}]}).tracks[0].link.endsWith('1234?i=34567'));
+
+const cluster=JSON.parse(c.duplicateGroups(JSON.stringify({tracks:[{...audio[0],id:'f',title:'Été (1)'},...audio]})));
+assert.deepEqual(cluster,[['f','b']]);
+const personal=JSON.parse(c.personalDJ(JSON.stringify({db:{tracks:audio},stats:{c:5},analysis:{b:{tone:5},c:{tone:7}}})));
+assert.deepEqual(personal.sort(),['b','c']);
+assert.equal(c.toneGap(0,7),1);
+assert.equal(c.toneGap(0,21),0);
+assert(c.transition({tone:0,bpm:120},{tone:6,bpm:120}).seconds<3);
+assert.equal(c.timedLyrics('[00:05.00][00:10.50]Ciao')[1].s,10.5);
+const pcm=Array.from({length:48000},(_,i)=>Math.round(23000*Math.sin(i*Math.PI*2*440/4000)*(i%2000<300?1:.4)));
+const profile=c.analyzePCM(pcm);
+assert(profile.gain<1&&profile.gain>0);
+assert(Math.abs(profile.bpm-120)<2);
+assert(profile.tone>=0);
+assert.equal(c.analyzePCM(new Int16Array(20000)).gain,1);
+console.log('Studio OK · tempo, tonalité, gain, DJ, doublons, paroles');

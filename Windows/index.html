@@ -15,6 +15,7 @@
     <button data-tab="library" class="selected" data-i="library">Bibliothèque</button>
     <button data-tab="fav" data-i="heart">Favoris</button>
     <button data-tab="mix" data-i="spark">Pour toi</button>
+    <button data-tab="studio" data-i="wave">Studio</button>
     <button data-tab="lyra" data-i="globe">Lyra<span class="dot" id="lyralight"></span></button>
     <div class="label row">PLAYLISTS<button data-a="new" data-i="plus" class="icon" title="Créer une playlist"></button></div>
     <button data-tab="lists" data-i="lists">Mes playlists</button>
@@ -60,6 +61,8 @@
 <div id="toast" role="status" hidden></div>
 <dialog id="modal"><form id="form"><div class="row"><h2 id="modalTitle"></h2><button type="button" class="icon" data-a="cancel" data-i="x" title="Fermer"></button></div><div id="fields"></div><div class="row end"><button type="button" data-a="cancel" class="secondary">Annuler</button><button type="submit" id="submit" class="primary">Enregistrer</button></div></form></dialog>
 <input id="import" type="file" accept=".json,.txt,application/json" multiple hidden>
+<input id="lrc" type="file" accept=".lrc,.txt" hidden>
+<dialog id="large"><div class="row"><div class="eyebrow">AURALIS · GRANDES COMMANDES</div><button data-a="leave" data-i="x" class="icon" title="Fermer"></button></div><div id="driver"></div><div class="controls"><button data-a="prev" data-i="prev" title="Précédent"></button><button id="bigplay" data-a="toggle" data-i="play" class="round" title="Lecture"></button><button data-a="next" data-i="next" title="Suivant"></button></div></dialog>
 <!--app-->
 </body>
 </html>

@@ -63,7 +63,7 @@ function notify(msg){
   }
 }
 function persist(){
-  send('save',{data:JSON.stringify({db,volume,shuffle,repeat})});
+  send('save',{data:JSON.stringify({db,volume,shuffle,repeat,studio})});
 }
 function rebuild(){
   songs=new Map(db.tracks.map(t=>[t.id,t]));
@@ -87,7 +87,8 @@ function exportLists(){
   const tracks=db.tracks.map(({file,artwork,cover,lyrics,group,media,...t})=>t);
   return JSON.stringify({auralisVersion:3,tracks,playlists:db.playlists,automix:db.automix},null,2);
 }
-const labels={library:'Bibliothèque',fav:'Favoris',mix:'Pour toi',lists:'Mes playlists',lyra:'Lyra',manage:'Réglages'};
+/*STUDIO*/
+const labels={studio:'Studio',library:'Bibliothèque',fav:'Favoris',mix:'Pour toi',lists:'Mes playlists',lyra:'Lyra',manage:'Réglages'};
 const openFolder=()=>btn('folder','folder','Choisir un dossier','primary');
 const importBtn=()=>btn('import','up','Importer un fichier');
 const find=q=>{const tokens=normalizeText(q).split(' ').filter(Boolean);return t=>{const k=normalizeText([t.title,t.artist,t.album,t.group,t.genre].join(' '));return tokens.every(w=>k.includes(w))}};
@@ -123,7 +124,7 @@ function startPage(){
   if(offline)return empty('folder','Dossier inaccessible','Reconnecte le disque, puis actualise la bibliothèque.',btn('refresh','reload','Réessayer','primary')+' '+openFolder());
   if(!library.length)return hero('SUR CET ORDINATEUR','Ta musique, ici.',directory?'Aucun fichier audio trouvé dans ce dossier. Choisis un autre emplacement.':'Choisis ton dossier de musique pour écouter tes morceaux hors ligne, sans compte.',openFolder())+
     bar('Pour commencer')+'<div class="cards two">'+card('lyra','globe','purple','Écouter sur Lyra','Ouvre le lecteur en ligne ou connecte ton compte.')+card('import','lists','blue','Retrouver tes playlists','Importe un fichier JSON d’Auralis ou de Lyra.')+'</div>';
-  return hero('MA MUSIQUE  ·  '+count(library.length).toUpperCase(),directory||'Mes titres','',actions(library),true)+
+  return hero('MA MUSIQUE  ·  '+count(library.length).toUpperCase(),directory||'Mes titres','',actions(library)+resumeButton(),true)+
     bar('Tous les titres',tool('refresh','reload','Actualiser le dossier')+btn('folder','folder','Changer de dossier'))+table(library);
 }
 function details(p){
@@ -137,6 +138,7 @@ function suggestions(){
   const prompt=`<div class="box"><div class="eyebrow">${svg('spark')}SÉLECTION LOCALE · FR / IT</div>
     <h2 style="margin-top:12px">Envie de quoi ?</h2><p>Décris une ambiance, un artiste ou une époque. Auralis cherche dans les noms et les tags de tes morceaux.</p>
     <form class="actions" id="ask"><input required maxlength="200" class="field" placeholder="Par exemple, 15 titres pour une soirée" value="${encode(query)}" id="query">${btn('ask','spark','Créer un mix','primary')}</form>
+    <div style="margin-top:12px"><button type="button" class="chip" data-a="ai">Avec Ollama sur ce PC</button> <button class="chip" data-a="dj">DJ personnel</button></div>
     <div class="actions" style="margin-top:12px">${tips.map((t,i)=>`<button class="chip" data-a="tip" data-id="${i}">${t}</button>`).join('')}</div></div>`;
   if(!library.length)return prompt+empty('folder','Ajoute ta musique','La sélection fonctionne hors ligne avec tes fichiers.',openFolder());
   if(idea){
@@ -153,7 +155,7 @@ function settings(){
     setting('Exporter tes playlists et favoris','Les fichiers audio restent sur le PC. Tu peux importer ce JSON avec les mêmes morceaux sur ton iPhone.',btn('export','save','Exporter'))+
     setting('Automix','Le fondu s’ajuste à la durée des titres et au tempo disponible.',btn('auto','wave',db.automix?'Activé':'Désactivé',db.automix?'primary':'secondary'))+
     bar('Lyra')+setting('Compte Lyra','Connecte-toi dans le lecteur en ligne. Si le service réclame une fenêtre externe, utilise l’application officielle.',btn('store','store','Lyra pour PC'))+
-    '<p style="margin-top:22px;font-size:12px">Auralis 3.1.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
+    '<p style="margin-top:22px;font-size:12px">Auralis 4.0.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
 }
 function render(){
   const scroll=$('page').scrollTop;
@@ -172,13 +174,13 @@ function render(){
     html=tracks.length?bar(count(tracks.length),actions(tracks))+table(tracks):empty('heart','Garde tes coups de cœur','Clique sur le cœur à côté d’un titre pour le retrouver ici.',btn('library','library','Ma bibliothèque'));
   }else if(tab==='lists')html=bar('Tes collections',importBtn()+btn('new','plus','Nouvelle playlist','primary'))+(db.playlists.length?'<div class="cards">'+db.playlists.map((p,i)=>card('playlist',p.kind==='Dossier'?'folder':'lists',colors[i%5],p.name,p.kind+' · '+count(p.trackIds.length),p.id)).join('')+'</div>':empty('lists','Tes playlists apparaîtront ici','Crée une liste ou importe un fichier JSON.'));
   else if(tab==='mix')html=suggestions();
-  else if(tab==='manage')html=settings();
+  else if(tab==='manage')html=settings();else if(tab==='studio')html=studioTab();
   $('page').innerHTML=html;$('page').scrollTop=scroll;
   $('ask')?.addEventListener('submit',e=>{e.preventDefault();makeMix($('query').value)});
 }
-function makeMix(q){
+function makeMix(q,hints=''){
   query=q.trim();if(!query)return;
-  idea={name:query,kind:'Suggestion',trackIds:JSON.parse(recommend(JSON.stringify({db,query,hints:''})))};
+  idea={name:query,kind:'Suggestion',trackIds:JSON.parse(recommend(JSON.stringify({db,query,hints})))};
   limit=100;render();
 }
 function layout(){
@@ -201,6 +203,7 @@ function clock(){
   $('seek').disabled=!a?.duration;tint($('seek'));
 }
 function updatePlayer(){
+  driverUpdate();
   const t=current();
   $('cover').innerHTML=art(t);
   $('artist').textContent=online?'En ligne · Retour au lecteur':t?.artist|| (t?'Artiste inconnu':'Aucun titre en cours');
@@ -222,7 +225,7 @@ function updatePlayer(){
 }
 function release(obj){
   if(!obj)return;
-  obj.audio.pause();obj.audio.removeAttribute('src');obj.audio.load();URL.revokeObjectURL(obj.url);
+  obj.node?.disconnect();obj.level?.disconnect();obj.audio.pause();obj.audio.removeAttribute('src');obj.audio.load();URL.revokeObjectURL(obj.url);
 }
 function cancelFade(){
   clearInterval(fadeTimer);
@@ -234,7 +237,7 @@ function stop(){
   queue=[];position=-1;updatePlayer();
 }
 function pause(){
-  ++pending;loading=false;cancelFade();active?.audio.pause();updatePlayer();
+  mark();persist();++pending;loading=false;cancelFade();active?.audio.pause();updatePlayer();
 }
 function forward(){
   if(!queue.length)return -1;
@@ -242,7 +245,7 @@ function forward(){
   return repeat?0:-1;
 }
 let loading=false;
-async function loadAt(idx,fade=0){
+async function loadAt(idx,fade=0,resumeAt=0){
   if(idx<0||idx>=queue.length)return;
   const t=songs.get(queue[idx]);
   if(!t?.file||offline){notify('Ce morceau est absent du dossier.');return}
@@ -258,6 +261,8 @@ async function loadAt(idx,fade=0){
     const a=new Audio();
     obj={track:t,audio:a,url,tried:false};
     a.src=url;
+    try{connectSound(obj)}catch{notify('Égaliseur indisponible sur cet appareil.')}
+    if(resumeAt>0)a.currentTime=resumeAt;
     a.volume=fade&&active&&!active.audio.paused?0:volume;
     send('playLocal');
     await a.play();
@@ -265,6 +270,8 @@ async function loadAt(idx,fade=0){
     cancelFade();
     const old=active;
     active=obj;position=idx;online=false;
+    played(t);
+    analyzeBlob(t,blob).then(()=>{if(active===obj&&db.automix)preAnalyze()});
     if(fade&&old&&!old.audio.paused){
       outgoing=old;
       const start=performance.now();
@@ -279,10 +286,10 @@ async function loadAt(idx,fade=0){
     if(Number.isFinite(a.duration))t.duration=a.duration;
     a.ontimeupdate=()=>{
       if(active!==obj)return;
-      clock();
+      record();clock();
       const next=forward();
       if(!db.automix||a.paused||a.duration<8||loading||next<0||next===position||obj.tried)return;
-      const seconds=AuralisAutomix.plan({duration:a.duration,bpm:t.bpm},songs.get(queue[next])||{}).seconds;
+      const seconds=transition({...enrich(t),duration:a.duration},enrich(songs.get(queue[next]))).seconds;
       if(a.duration-a.currentTime<=seconds){obj.tried=true;loadAt(next,seconds)}
     };
     a.onended=()=>{
@@ -383,6 +390,8 @@ document.addEventListener('click',e=>{
   if(!b||b.disabled)return;
   if(b.dataset.tab){go(b.dataset.tab);return}
   const a=b.dataset.a,id=b.dataset.id,t=view[+id];
+  if(!a)return;
+  studioAction(a);
   switch(a){
     case 'folder':case 'refresh':if(tab==='lyra')go('library');send(a);break;
     case 'showLyra':case 'reloadLyra':case 'store':case 'browser':send(a);break;
@@ -449,6 +458,13 @@ async function selftest(){
     go('mix');makeMix('Musica calma piano');if(!view.length)throw Error('query');
     create('Essai',[wav.id]);const b=unpack(exportLists());
     if(!b.tracks.find(t=>t.id===wav.id)?.favorite||b.playlists[0].trackIds[0]!==wav.id)throw Error('backup');
+    go('studio');
+    if(!document.querySelectorAll('[data-band]').length)throw Error('Studio');
+    studioAction('normal');studioAction('sleep15');if(!deadline)throw Error('Sleep');studioAction('sleep0');
+    const checkAudio=new Audio();checkAudio.muted=true;
+    const check={audio:checkAudio};connectSound(check);applyBands();
+    if(bands.length!==3||!check.node)throw Error('EQ');
+    check.node.disconnect();check.level.disconnect();
     go('lyra');
   }catch(err){send('test',{data:String(err)+' '+err.stack})}
 }
@@ -458,12 +474,19 @@ window.chrome.webview.addEventListener('message',async event=>{
     if(m.type==='start'){
       testing=m.test;
       if(m.state){
-        const state=JSON.parse(m.state);db=state.db;volume=state.volume??.8;shuffle=!!state.shuffle;repeat=!!state.repeat;
+        const state=JSON.parse(m.state);if(state.studio)studio={...studio,...state.studio};db=state.db;volume=state.volume??.8;shuffle=!!state.shuffle;repeat=!!state.repeat;
         offline=true;
       }
       rebuild();render();
     }else if(m.type==='isolationPassed'&&testing){
       send('closeLyra');go('library');send('test',{data:'PASS'});
+    }else if(m.type==='sharing'){
+      shareCode=m.qr;if(tab==='studio'){render();if(shareCode&&shareCode!=='waiting')document.querySelector('.setting img')?.scrollIntoView({block:'center'})}
+    }else if(m.type==='sharedLists'){
+      db=JSON.parse(merge(JSON.stringify({db,audio:[],exports:[m.data]})));rebuild();persist();render();notify('Listes fusionnées. Relance le partage pour diffuser les changements.');
+    }else if(m.type==='hints'){
+      ollamaBusy=false;if(tab==='mix'&&$('query')?.value.trim()===m.query)makeMix(m.query,m.data||'');
+      notify(m.data?'Suggestions de Qwen reçues.':'Ollama indisponible. Recherche locale utilisée.');
     }else if(m.type==='scanning'){
       scanText=m.count?m.count+' titres analysés…':'Recherche des fichiers audio…';
       if(tab==='library'&&!selected)render();

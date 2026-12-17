@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 let mint=Color(red:0.36,green:0.94,blue:0.76)
 let ink=Color(red:0.05,green:0.05,blue:0.065)
 @main struct AuralisApp:App{
-    @StateObject private var library=Library()
+    @StateObject private var library=Library.shared
     var body:some Scene{
         WindowGroup{
             RootView().environmentObject(library).environmentObject(library.player)
@@ -58,7 +58,7 @@ struct RootView:View {
         .environmentObject(lyra)
         .onAppear{lyra.attach(lib.player)}
         .onChange(of:phase){newPhase in
-            if newPhase != .background {lyra.refreshPlayback()}
+            if newPhase != .background {lyra.refreshPlayback()}else{lib.player.checkpoint()}
         }
         .task(id:lyra.webView != nil && phase == .active) {
             guard phase == .active,lyra.webView != nil else{return}
@@ -115,6 +115,7 @@ struct Home:View{
                     }.padding(.vertical,4)
                 }.listRowBackground(mint.opacity(0.10))
                 Section{
+                    StudioButton()
                     Menu{
                         Button("Fichiers audio"){pick(.music)}
                         Button("Dossier et sous-dossiers"){pick(.directory)}
@@ -168,16 +169,16 @@ struct Preferences:View{
                 Button("Réafficher les playlists et mixes masqués"){hidden=""}.disabled(hidden.isEmpty)
                 NavigationLink("Artistes et albums"){Artists()}
                 NavigationLink("Écoutes récentes"){History()}
-                if let url=exportURL(){
+                if let url=Self.exportURLFrom(lib){
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
-            Section{Text("Auralis 3.1 · iPhone").font(.headline)
+            Section{Text("Auralis 4.0 · iPhone").font(.headline)
                 Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Lyra se connecte à son site quand tu ouvres son onglet. Tes listes locales restent sur cet iPhone.").font(.footnote)
             }
         }.navigationTitle("Réglages")
     }
-    func exportURL()->URL?{
+    @MainActor static func exportURLFrom(_ lib:Library)->URL?{
         struct Export:Encodable {var auralisVersion=3;let playlists:[Playlist];let tracks:[Song];let automix:Bool}
         let tracks=lib.db.tracks.map{t -> Song in
             var copy=t;copy.file=nil;copy.cover=nil;copy.lyrics=nil;copy.group=nil;copy.aliases=[];copy.media=nil

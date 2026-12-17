@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Auralis")]
 [assembly: AssemblyProduct("Auralis")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyVersion("4.0.0.0")]
+[assembly: AssemblyFileVersion("4.0.0.0")]
 
 internal static class Program
 {
@@ -97,13 +97,14 @@ internal class MessageData
 {
     public string cmd { get; set; }
     public string data { get; set; }
+    public bool ai {get;set;}
     public double left { get; set; }
     public double top { get; set; }
     public double right { get; set; }
     public double bottom { get; set; }
 }
 
-internal sealed class PlayerWindow : Form
+internal sealed partial class PlayerWindow : Form
 {
     const string Site = "https://auralis.invalid/";
     const string LyraUrl = "https://listen.lyramusic.app/";
@@ -143,6 +144,7 @@ internal sealed class PlayerWindow : Form
             }
             catch (Exception ex) { Program.Report(ex); Close(); }
         };
+        FormClosing += (s,e) => {if(sharing!=null)StopSharing();};
         Resize += (s,e) => LayoutLyra();
     }
 
@@ -245,6 +247,12 @@ internal sealed class PlayerWindow : Form
                     if (m.data != null && m.data.Length < 24000000) Program.Save(statePath,m.data);
                     else Tell(new { type="notice", text="La bibliothèque est trop grande pour être enregistrée." });
                     break;
+                case "share": await Share(m.data,m.ai); break;
+                case "stopShare": StopSharing();break;
+                case "ollama":
+                    string hints="";
+                    try{hints=await Task.Run(()=>Hints(m.data));}catch{}
+                    Tell(new{type="hints",data=hints,query=m.data});break;
                 case "export":
                     using (var dialog = new SaveFileDialog { Filter = "Playlists Auralis (*.json)|*.json", DefaultExt = "json", FileName = "Auralis-playlists.json" })
                     if (dialog.ShowDialog(this)==DialogResult.OK && Path.GetExtension(dialog.FileName).Equals(".json", StringComparison.OrdinalIgnoreCase))
@@ -296,6 +304,7 @@ internal sealed class PlayerWindow : Form
             var progress = new Progress<int>(n => Tell(new { type="scanning", count=n }));
             await Task.Run(()=>next.Read(path, progress));
             if (IsDisposed) return;
+            if(sharing!=null)StopSharing();
             Program.Save(folderPath,path);
             index = next;
             folder = path;

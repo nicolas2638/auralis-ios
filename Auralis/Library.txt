@@ -157,3 +157,59 @@ function recommend(raw){
   }
   return JSON.stringify(result.sort((a,b)=>b.score-a.score).slice(0,Math.min(200,count)).map(t=>t.id));
 }
+
+// The same local ranking and duplicate review are used on desktop and phones.
+function personalDJ(raw){
+  const {db,stats={},recent=[],analysis={}}=JSON.parse(raw);
+  const artists=new Map(),genres=new Map();
+  function boost(map,key,n){if(key)map.set(key,(map.get(key)||0)+n)}
+  const pool=db.tracks.filter(t=>t.file);
+  const seen=new Set(recent.slice(0,8));
+  for(const t of pool){
+    const weight=(t.favorite?3:0)+Math.log1p(stats[t.id]||0);
+    boost(artists,normalizeText(t.artist),weight);
+    boost(genres,normalizeText(t.genre),weight);
+  }
+  const candidates=pool.map(t=>({...t,...analysis[t.id],bpm:t.bpm||analysis[t.id]?.bpm,
+    affinity:Math.random()*1.7+(t.favorite?1:0)+(seen.has(t.id)?-3:0)+
+      Math.log1p(artists.get(normalizeText(t.artist))||0)+
+      Math.log1p(genres.get(normalizeText(t.genre))||0)*.6}));
+  const order=[];let last;
+  while(candidates.length&&order.length<30){
+    let best=-Infinity,at=0;
+    candidates.forEach((t,i)=>{
+      let s=t.affinity;
+      if(last){
+        if(t.artist&&last.artist===t.artist)s-=3;
+        const d=toneGap(last.tone,t.tone);
+        if(d>=0)s+=d<=1?1.7:-.6;
+        if(t.bpm&&last.bpm)s+=Math.max(-1,1.7-12*Math.min(...[.5,1,2].map(f=>Math.abs(last.bpm/(t.bpm*f)-1))));
+      }
+      if(s>best){best=s;at=i}
+    });
+    last=candidates.splice(at,1)[0];order.push(last.id);
+  }
+  return JSON.stringify(order);
+}
+function duplicateGroups(raw){
+  const tracks=JSON.parse(raw).tracks.filter(t=>t.file);
+  const groups=new Map();
+  for(const t of tracks){
+    const title=normalizeText(t.title.replace(/\s*\(\d{1,2}\)\s*$/,'').replace(/\s*[-–]\s*(copie|copy)\s*$/i,''));
+    if(!title)continue;
+    const k=normalizeText(t.artist)+'|'+title;
+    if(!groups.has(k))groups.set(k,[]);
+    groups.get(k).push(t.id);
+  }
+  return JSON.stringify([...groups.values()].filter(a=>a.length>1));
+}
+function timedLyrics(raw){
+  let all=[];
+  const offset=+(String(raw).match(/\[offset:([+-]?\d+)\]/i)?.[1]||0);
+  for(const line of String(raw||'').split(/\r?\n/)){
+    const tags=/\[(\d{1,3}):([0-5]?\d(?:[.,]\d{1,3})?)\]/g;
+    const words=line.replace(tags,'').trim();
+    if(words)for(const m of line.matchAll(tags))all.push({s:Math.max(0,+m[1]*60+Number(m[2].replace(',','.'))-offset/1000),words});
+  }
+  return all.sort((a,b)=>a.s-b.s).slice(0,3000);
+}

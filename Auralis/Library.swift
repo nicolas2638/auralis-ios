@@ -135,6 +135,7 @@ enum FileImport {
     }
 }
 @MainActor final class Library:ObservableObject {
+    static let shared=Library()
     nonisolated static let music=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("Music",isDirectory:true)
     nonisolated static let storage=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Auralis",isDirectory:true)
     let database=storage.appendingPathComponent("library.json")

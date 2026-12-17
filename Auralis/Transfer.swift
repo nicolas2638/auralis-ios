@@ -66,6 +66,10 @@ final class Computer:NSObject,URLSessionDelegate,URLSessionTaskDelegate,@uncheck
         try verify(r)
         return try FileImport.scan(url,name:e.Name,group:e.Group.isEmpty ? nil:e.Group,expected:e.Hash)
     }
+    func sendLists(_ data:Data)async throws{
+        var q=request("share");q.httpMethod="POST";q.httpBody=data
+        let (_,response)=try await client.data(for:q);try verify(response)
+    }
     func ask(_ prompt:String)async throws->String{
         var q=request("mix");q.httpMethod="POST";q.httpBody=Data(prompt.utf8)
         let (data,r)=try await client.data(for:q);try verify(r)
@@ -102,13 +106,19 @@ extension Library{
             report(errors,last)
         }
     }
-    func transfer(_ files:[Entry]){
+    func transfer(_ files:[Entry],lists:Bool=false){
         guard let pc,!busy else{return}
         status="Préparation…";stop=false
         UIApplication.shared.isIdleTimerDisabled=true
         Task{
             defer{status="";refresh();UIApplication.shared.isIdleTimerDisabled=false}
             var batch=[Song](),errors=0,last=""
+            if lists {
+                for name in exportNames{
+                    do{let text=try await pc.readExport(name);try merge([],[text])}
+                    catch{errors+=1;last=error.localizedDescription}
+                }
+            }
             for (i,e) in files.enumerated(){
                 if stop{break}
                 status="PC · \(i+1) / \(files.count) · \(e.Name)"
@@ -158,7 +168,7 @@ struct PCView:View {
     var body:some View {
         List {
             Section{
-                Text("1. Lance Auralis PC sur Windows. Connecte ton iPhone au même réseau.")
+                Text("1. Dans Auralis sur Windows, ouvre Studio puis Partager en Wi-Fi. Connecte ton iPhone au même réseau.")
                 Text("2. Scanne le QR code puis laisse Auralis ouvert pendant la copie.")
                 Button{Task{
                     let allowed=await AVCaptureDevice.requestAccess(for:.video)
@@ -168,16 +178,24 @@ struct PCView:View {
             }header:{Text("Transfert Wi-Fi")}
             if lib.pc != nil{
                 if !lib.exportNames.isEmpty{
-                    Section("Ancien site"){
+                    Section("Playlists et favoris"){
                         Text(lib.exportNames.joined(separator:" · ")).font(.caption)
                         Button("Importer mes listes depuis le PC"){lib.importPCLists()}.disabled(lib.busy)
                     }
-                }else{Text("Pour récupérer tes listes, place state.json et custom-playlists.json à côté de Demarrer.cmd puis relance-le.").font(.footnote).foregroundStyle(.secondary)}
+                }else{Text("Relance le partage sur le PC après avoir modifié tes listes.").font(.footnote).foregroundStyle(.secondary)}
                 Section{
                     let n=files.filter{lib.song($0.Hash)?.file==nil}
                     let size=n.reduce(Int64(0)){$0+$1.Size}
                     Text("\(n.count) nouveaux titres · "+ByteCountFormatter.string(fromByteCount:size,countStyle:.file))
+                    Button("Synchroniser la musique et les listes"){lib.transfer(files,lists:true)}.disabled(lib.busy)
                     Button(selected.isEmpty ? "Copier toute la musique" : "Copier les dossiers choisis"){lib.transfer(files)}.disabled(lib.busy || files.isEmpty)
+                    Button("Proposer mes listes au PC"){
+                        guard let pc=lib.pc,let url=Preferences.exportURLFrom(lib),let data=try? Data(contentsOf:url) else{return}
+                        Task{
+                            do{try await pc.sendLists(data);lib.notice="Confirme la réception sur le PC."}
+                            catch{lib.notice="Impossible d’envoyer les listes. Vérifie le partage du PC."}
+                        }
+                    }.disabled(lib.busy)
                     Button("Déconnecter",role:.destructive){lib.pc?.close();lib.pc=nil;lib.remote=[];selected=[]}.disabled(lib.busy)
                 }footer:{Text("Les fichiers déjà copiés restent en place. Chaque sous-dossier crée une playlist. Tu peux reprendre en scannant à nouveau le code.")}
                 Section("Dossiers · tous par défaut"){

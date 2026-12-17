@@ -13,14 +13,19 @@ Télécharge l’exécutable depuis l’artefact Auralis-Windows-x64 de la compi
 
 L’onglet Lyra charge son lecteur web officiel à la demande. Le compte Lyra se gère sur le site, sans compte Auralis. Le lecteur peut rester ouvert pendant que tu changes d’onglet. Démarrer une lecture locale ferme la lecture Lyra en cours. Les contrôles du bas servent aux morceaux locaux. Un compte nécessitant une fenêtre de connexion externe peut utiliser l’application du Microsoft Store. Ce compte reste distinct du profil intégré.
 
-Les deux interfaces ont des profils WebView2 séparés. Le site Lyra ne reçoit ni les chemins, ni le contenu des fichiers, ni l’accès aux commandes Windows. Aucun serveur local n’est lancé. Les réglages, listes, profils web et index se trouvent sous %LOCALAPPDATA%\AuralisDesktop.
+Les deux interfaces ont des profils WebView2 séparés. Le site Lyra ne reçoit ni les chemins, ni le contenu des fichiers, ni l’accès aux commandes Windows. Le service de transfert est lancé uniquement après activation explicite du partage. Les réglages, listes, profils web et index se trouvent sous %LOCALAPPDATA%\AuralisDesktop.
 
 ## Construction
 
-Avec Visual Studio 2022 ou plus récent, les outils .NET Framework, NuGet et Node.js, lance depuis la racine du dépôt sous PowerShell les commandes suivantes.
+Avec Visual Studio 2022 ou plus récent, les outils .NET Framework, NuGet et Node.js et Go 1.25, lance depuis la racine du dépôt sous PowerShell les commandes suivantes.
 
     node Checks/verify.mjs
+    Push-Location Companion
+    go mod tidy
+    go test ./...
+    go build -trimpath -o ../AuralisShare.exe .
+    Pop-Location
     ./Windows/build.ps1
-    Start-Process ./Auralis-3.1.0-Windows.exe -ArgumentList --self-test -Wait
+    Start-Process ./Auralis-4.0.0-Windows.exe -ArgumentList --self-test -Wait
 
 Le test démarre l’exécutable dans un profil temporaire. Il génère un WAV et un MP3 synthétiques, vérifie le décodage, les tags ID3, les favoris, les listes et l’isolation du volet web sans contacter Lyra.

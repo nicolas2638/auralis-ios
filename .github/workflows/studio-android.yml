@@ -1,0 +1,22 @@
+name: Auralis 4 Android
+on:
+  push:
+    branches: [auralis-studio]
+    paths: ['Android/**', 'Auralis/*.txt', 'Checks/**', '.github/workflows/studio-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash Android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-Android
+          path: Auralis-4.0.0-Android.apk
+          retention-days: 14
