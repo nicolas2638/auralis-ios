@@ -7,8 +7,8 @@ let ink=Color(red:0.05,green:0.05,blue:0.065)
     @StateObject private var library=Library.shared
     var body:some Scene{
         WindowGroup{
-            RootView().environmentObject(library).environmentObject(library.player)
-                .preferredColorScheme(.dark).tint(mint)
+            RootView().modifier(AuralisTint()).environmentObject(library).environmentObject(library.player)
+                .preferredColorScheme(.dark)
         }
     }
 }

@@ -45,3 +45,26 @@ assert(Math.abs(profile.bpm-120)<2);
 assert(profile.tone>=0);
 assert.equal(c.analyzePCM(new Int16Array(20000)).gain,1);
 console.log('Studio OK · tempo, tonalité, gain, DJ, doublons, paroles');
+
+let seed=9;
+function rand(){seed=(seed*16807)%2147483647;return seed/2147483647}
+function tune(){
+ let a=[],x=0,y=0,z=0;
+ for(let block=0;block<92;block++){
+  const p=.25+rand()*.28,q=.6+rand()*.55,r=1.3+rand()*1.1;
+  for(let i=0;i<883;i++)a.push(Math.trunc(7000*(Math.sin(x+=p)+Math.sin(y+=q)+Math.sin(z+=r))));
+ }
+ return a;
+}
+const original=tune(),key=c.soundKey(original),other=c.soundKey(tune());
+const sample=c.soundKey(original.slice(18665,42665).map(n=>n*.75+rand()*2800-1400));
+assert(c.soundScore(key,sample)>.4);
+assert(c.soundScore(other,sample)<.23);
+assert.equal(c.soundScore(key,c.soundKey(new Int16Array(20000))),0);
+const first={phase:.2,bpm:120},second={phase:.08,bpm:118};
+assert(c.beatRate(first,second)>1);
+assert.equal(c.beatRate(first,{phase:0,bpm:90}),1);
+assert.equal(c.alignedFade(5,200,first,{}),5);
+const mix=c.alignedFade(5,200,first,second);
+assert(mix>4.5&&mix<5);
+console.log("Empreintes, bruit, silence et calage du mix OK",c.soundScore(key,sample),c.soundScore(other,sample));

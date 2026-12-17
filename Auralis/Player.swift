@@ -23,6 +23,7 @@ final class Player:NSObject,ObservableObject {
     @Published var log=Journal.read()
     @Published var sleepUntil:Date?
     private var sleepTimer:Timer?
+    private var startRate=1.0
     private var overlapSeconds=0.0
     private var analyzing=Set<String>()
     private var lastTick=0.0,partial=0.0
@@ -157,7 +158,7 @@ final class Player:NSObject,ObservableObject {
         if !hasWebAudio && playing {pause()}
     }
     private func analyze(_ t:Song){
-        guard let url=t.localURL,log.analysis[t.id]==nil,analyzing.insert(t.id).inserted else{return}
+        guard let url=t.localURL,log.analysis[t.id]?.phase==nil,analyzing.insert(t.id).inserted else{return}
         DispatchQueue.global(qos:.utility).async{[weak self] in
             let result=SoundPrint.scan(url)
             DispatchQueue.main.async{
@@ -190,6 +191,11 @@ final class Player:NSObject,ObservableObject {
             endFade()
             if overlap>0 {
                 tail=audio;overlapSeconds=overlap
+                startRate=1
+                if overlap>=1.2,let a=log.analysis[current?.id ?? ""],let b=log.analysis[song.id]{
+                    startRate=js.objectForKeyedSubscript("beatRate")?.call(withArguments:[mixInfo(a),mixInfo(b)])?.toDouble() ?? 1
+                }
+                local?.mix(12,startRate)
                 local?.node.volume=0
             } else {audio?.stop()}
             network?.pause();network=stream;audio=local
@@ -219,7 +225,8 @@ final class Player:NSObject,ObservableObject {
             issue="Lecture impossible · \(song.display)\n"+error.localizedDescription
         }
     }
-    private func endFade(){tail?.stop();tail=nil;overlapSeconds=0;audio?.node.volume=1}
+    private func mixInfo(_ a:SoundPrint)->[String:Double]{["bpm":a.bpm,"phase":a.phase ?? -1]}
+    private func endFade(){tail?.stop();tail=nil;overlapSeconds=0;audio?.node.volume=1;audio?.mix(0)}
     func pause(){checkpoint();audio?.pause();network?.pause();endFade();playing=false;tick?.invalidate();tick=nil;info()}
     func toggle(){if playing{pause()}else{resume()}}
     func resume(){
@@ -271,9 +278,11 @@ final class Player:NSObject,ObservableObject {
             if overlapSeconds>0{
                 let f=min(1,time/overlapSeconds)
                 p.node.volume=Float(sin(.pi*f/2));tail?.node.volume=Float(cos(.pi*f/2))
+                p.mix(12*max(0,1-2*f),1+(startRate-1)*min(1,2*(1-f)))
+                tail?.mix(12*min(1,2*f))
                 if f>=1{endFade()}
             }
-            guard automix,repeatMode != 2,let next=upcoming,queue[next].file != nil,p.isPlaying else{return}
+            guard overlapSeconds==0,automix,repeatMode != 2,let next=upcoming,queue[next].file != nil,p.isPlaying else{return}
             if counter%10==0 || fade==0{
                 let target=queue[next]
                 let a=log.analysis[current?.id ?? ""],b=log.analysis[target.id]
@@ -281,6 +290,9 @@ final class Player:NSObject,ObservableObject {
                 let right:[String:Double]=["duration":target.duration,"bpm":target.bpm>0 ? target.bpm:(b?.bpm ?? 0),"tone":Double(b?.tone ?? -1)]
                 let res=plan?.call(withArguments:[left,right])
                 fade=min(maxFade,res?.forProperty("seconds")?.toDouble() ?? 0)
+                if let a,let b{
+                    fade=js.objectForKeyedSubscript("alignedFade")?.call(withArguments:[fade,duration,mixInfo(a),mixInfo(b)])?.toDouble() ?? fade
+                }
             }
             let left=duration-time
             if left>0.15 && left<=fade {start(next,overlap:left)}

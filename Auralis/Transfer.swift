@@ -176,7 +176,8 @@ struct PCView:View {
                     else {lib.notice="Autorise la caméra dans Réglages ou importe les MP3 depuis Fichiers."}
                 }}label:{Label("Scanner le QR code",systemImage:"qrcode.viewfinder")}.disabled(lib.busy)
             }header:{Text("Transfert Wi-Fi")}
-            if lib.pc != nil{
+            if let paired=lib.pc{
+                RemoteSection(pc:paired)
                 if !lib.exportNames.isEmpty{
                     Section("Playlists et favoris"){
                         Text(lib.exportNames.joined(separator:" · ")).font(.caption)

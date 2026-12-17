@@ -6,6 +6,7 @@ import JavaScriptCore
 struct SoundPrint:Codable {
     var gain=1.0, bpm=0.0
     var tone = -1
+    var phase:Double?
     var keyName:String {
         guard (0..<24).contains(tone) else{return ""}
         return ["Do","Do♯","Ré","Mi♭","Mi","Fa","Fa♯","Sol","La♭","La","Si♭","Si"][tone%12]+(tone>=12 ? " min":" maj")
@@ -19,6 +20,7 @@ struct SoundPrint:Codable {
         guard let buf=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:frames),
               (try? file.read(into:buf,frameCount:frames)) != nil,
               let data=buf.floatChannelData,buf.frameLength>0 else{return nil}
+        let offset=Double(file.framePosition-Int64(buf.frameLength))/rate
         let n=Int(Double(buf.frameLength)*4000/rate)
         var pcm=[Int]();pcm.reserveCapacity(n)
         for i in 0..<n {
@@ -29,13 +31,13 @@ struct SoundPrint:Codable {
         }
         guard let js=JSContext(),let source=Bundle.main.url(forResource:"Automix",withExtension:"txt"),let text=try? String(contentsOf:source) else{return nil}
         js.evaluateScript(text)
-        guard let result=js.objectForKeyedSubscript("pcmJSON")?.call(withArguments:[pcm])?.toString() else{return nil}
+        guard let result=js.objectForKeyedSubscript("pcmJSON")?.call(withArguments:[pcm,offset])?.toString() else{return nil}
         return try? JSONDecoder().decode(SoundPrint.self,from:Data(result.utf8))
     }
 }
 
 final class Deck {
-    let file:AVAudioFile,engine=AVAudioEngine(),node=AVAudioPlayerNode(),eq=AVAudioUnitEQ(numberOfBands:3)
+    let file:AVAudioFile,engine=AVAudioEngine(),node=AVAudioPlayerNode(),eq=AVAudioUnitEQ(numberOfBands:3),tempo=AVAudioUnitTimePitch()
     var finished:(()->Void)?
     var base=0.0,version=0
     var duration:Double {Double(file.length)/file.processingFormat.sampleRate}
@@ -57,8 +59,9 @@ final class Deck {
     init(_ url:URL)throws{
         file=try AVAudioFile(forReading:url)
         guard file.length>0,file.length<=Int64(UInt32.max),file.processingFormat.channelCount<=2 else{throw Message("Format audio incompatible.")}
-        engine.attach(node);engine.attach(eq)
-        engine.connect(node,to:eq,format:file.processingFormat)
+        engine.attach(node);engine.attach(eq);engine.attach(tempo)
+        engine.connect(node,to:tempo,format:file.processingFormat)
+        engine.connect(tempo,to:eq,format:file.processingFormat)
         engine.connect(eq,to:engine.mainMixerNode,format:file.processingFormat)
         for i in 0...2 {
             let band=eq.bands[i]
@@ -68,7 +71,13 @@ final class Deck {
         }
         engine.prepare();try engine.start();schedule()
     }
+    private var low:Float=0
+    func mix(_ cut:Double,_ rate:Double=1){
+        eq.bands[0].gain=low-Float(cut)
+        tempo.rate=Float(rate)
+    }
     func configure(_ gains:[Double],level:Double){
+        low=Float(gains[0])
         for i in 0...2{eq.bands[i].gain=Float(gains[i])}
         eq.globalGain=Float(max(-40,20*log10(max(level,0.01))-max(0,gains.max() ?? 0)))
     }
@@ -139,10 +148,12 @@ struct StudioPanel:View{
         List{
             Section{
                 Button{p.play(lib.dj())}label:{Label("DJ personnel",systemImage:"sparkles")}.disabled(lib.available.isEmpty)
-                Button{large=true}label:{Label("Grandes commandes",systemImage:"car.fill")}
+                Button{large=true}label:{Label("Mode voiture · Grandes commandes",systemImage:"car.fill")}
                 NavigationLink{Lyrics()}label:{Label("Karaoké · Paroles",systemImage:"music.mic")}
             }footer:{Text("Le DJ tient compte de tes favoris, de tes écoutes et des analyses disponibles.")}
+            StudioExtras()
             Section("Son des fichiers locaux"){
+                SoundPresets()
                 ForEach(0..<3,id:\.self){i in
                     HStack{
                         Text(["Basses","Voix","Aigus"][i]).frame(width:64,alignment:.leading)
@@ -196,10 +207,17 @@ struct LargePlayer:View{
     @EnvironmentObject var lib:Library
     @EnvironmentObject var p:Player
     @Environment(\.dismiss) var dismiss
+    @StateObject private var mic=ShortCapture()
+    @AppStorage("voice.language") var language="fr-FR"
     var body:some View{
-        VStack(spacing:24){
-            HStack{Spacer();Button("Fermer"){dismiss()}}
-            Spacer()
+        GeometryReader{frame in
+          VStack(spacing:12){
+            HStack{
+                Picker("Langue",selection:$language){Text("Français").tag("fr-FR");Text("Italiano").tag("it-IT")}
+                Spacer();Button("Fermer"){dismiss()}
+            }
+            Spacer(minLength:0)
+            if let song=p.current,frame.size.height>500{Art(t:song,size:min(278,frame.size.height*0.35))}
             Text(p.current?.display ?? "Auralis").font(.largeTitle.bold()).lineLimit(2)
             Text(p.current?.artist ?? "").font(.title2).foregroundStyle(.secondary)
             HStack(spacing:32){
@@ -207,7 +225,13 @@ struct LargePlayer:View{
                 Button{if p.current==nil{p.play(lib.dj())}else{p.toggle()}}label:{Image(systemName:p.playing ? "pause.circle.fill":"play.circle.fill").font(.system(size:72))}
                 Button{p.next()}label:{Image(systemName:"forward.end.fill")}
             }.font(.largeTitle)
-            Spacer()
-        }.padding(24).background(ink.ignoresSafeArea())
+            Button{mic.listen(lib,voice:true,language:language)}label:{
+                Label(mic.busy ? mic.note:"Commande vocale",systemImage:"mic.fill")
+                    .font(.headline).frame(maxWidth:.infinity).padding(.vertical,8)
+            }.buttonStyle(.borderedProminent).disabled(mic.busy)
+            if !mic.busy{Text(mic.note.isEmpty ? "Lecture · Pause · Suivant · Précédent · Favori":mic.note).font(.footnote).foregroundStyle(.secondary)}
+            Spacer(minLength:0)
+          }.padding(.horizontal,20).padding(.vertical,8).frame(width:frame.size.width,height:frame.size.height)
+        }.background(ink.ignoresSafeArea()).onDisappear{mic.cancel()}
     }
 }

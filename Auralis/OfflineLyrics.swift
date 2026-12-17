@@ -23,7 +23,7 @@ private final class LyricsPolicy:NSObject,URLSessionTaskDelegate,@unchecked Send
     @Published var automatic:Bool {
         didSet{
             prefs.set(automatic,forKey:"lyricsAuto41")
-            if !automatic{queued=nil;generation+=1;inFlight="";state="";revision+=1}
+            if !automatic{stopBatch();queued=nil;generation+=1;inFlight="";state="";revision+=1}
         }
     }
     @Published private(set) var revision=0
@@ -66,7 +66,36 @@ private final class LyricsPolicy:NSObject,URLSessionTaskDelegate,@unchecked Send
         if let date=read(song)?.retry,date>Date(){return "Aucune version fiable trouvée. Tu peux réessayer ou importer un fichier LRC."}
         return automatic ? "Aucune parole enregistrée pour ce morceau." : "Recherche automatique désactivée."
     }
+    @Published var batch=""
+    @Published var preparing=false
+    private var batchTask:Task<Void,Never>?
+    func stopBatch(){batchTask?.cancel();batchTask=nil;preparing=false;batch="Préparation arrêtée."}
+    func prepare(_ items:[Song]){
+        guard !preparing else{return}
+        var seen=Set<String>()
+        let list=items.filter{$0.file != nil && seen.insert($0.id).inserted}
+        guard !list.isEmpty else{return}
+        preparing=true
+        batchTask=Task{
+            var saved=0
+            for (i,song) in list.enumerated(){
+                if Task.isCancelled{return}
+                batch="Paroles · \(i+1) / \(list.count)"
+                while running && !Task.isCancelled{try? await Task.sleep(nanoseconds:200000000)}
+                if Task.isCancelled{return}
+                if text(song).isEmpty && (read(song)?.retry ?? Date.distantPast)<Date(){
+                    if prefs.double(forKey:"lrclibRetry41")>Date().timeIntervalSince1970{break}
+                    enqueue(song,manual:true)
+                    while running && !Task.isCancelled{try? await Task.sleep(nanoseconds:200000000)}
+                }
+                if !text(song).isEmpty{saved+=1}
+            }
+            if Task.isCancelled{return}
+            preparing=false;batch="Paroles disponibles · \(saved) sur \(list.count)"
+        }
+    }
     func clear(){
+        stopBatch();batch=""
         generation+=1;queued=nil;inFlight="";focus="";state=""
         if FileManager.default.fileExists(atPath:folder.path){try? FileManager.default.removeItem(at:folder)}
         revision+=1
@@ -129,7 +158,7 @@ private final class LyricsPolicy:NSObject,URLSessionTaskDelegate,@unchecked Send
             url.percentEncodedQuery=url.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
             guard let link=url.url else{continue}
             var req=URLRequest(url:link,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:14)
-            req.setValue("Auralis v4.1.0 (https://github.com/nicolas2638/auralis-ios)",forHTTPHeaderField:"User-Agent")
+            req.setValue("Auralis v5.0.0 (https://github.com/nicolas2638/auralis-ios)",forHTTPHeaderField:"User-Agent")
             req.setValue("application/json",forHTTPHeaderField:"Accept")
             do{
                 let (data,response)=try await fetch(req)

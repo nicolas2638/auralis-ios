@@ -130,9 +130,9 @@ function analyzePCM(pcm) {
     const corr=xy/Math.sqrt(xx*yy+1e-8);
     if(corr>.35&&corr>high){tone=k;high=corr}
   }
-  return {gain,bpm,tone};
+  return {gain,bpm,tone,phase:pulsePhase(pcm,bpm,arguments[1]||0)};
 }
-function pcmJSON(pcm){return JSON.stringify(analyzePCM(pcm))}
+function pcmJSON(pcm,offset){return JSON.stringify(analyzePCM(pcm,offset))}
 function toneGap(a,b){
   if(!(a>=0&&b>=0))return -1;
   const major=k=>k>=12?(k+3)%12:k;
@@ -145,3 +145,84 @@ function transition(a,b){
   return {seconds:gap>2 ? Math.min(seconds,2.4) : seconds};
 }
 function toneLabel(tone){return tone>=0?['Do','Do♯','Ré','Mi♭','Mi','Fa','Fa♯','Sol','La♭','La','Si♭','Si'][tone%12]+(tone>=12?' min':' maj'):''}
+
+// Spectral landmarks at 4 kHz. Each 80 ms frame stores just three peak
+// positions, never the microphone waveform. Keep the 192-sample overlap
+// between calls when decoding tracks in chunks.
+function soundKey(pcm) {
+  const N=512,window=new Float64Array(N),re=new Float64Array(N),im=new Float64Array(N);
+  const sine=new Float64Array(N),cosine=new Float64Array(N),reverse=new Int32Array(N);
+  for(let i=0;i<N;i++){
+    const a=2*Math.PI*i/N;
+    window[i]=.5-.5*Math.cos(a);sine[i]=-Math.sin(a);cosine[i]=Math.cos(a);
+    reverse[i]=(reverse[i>>1]>>1)|((i&1)<<8);
+  }
+  let out='';
+  for(let base=0;base+N<=pcm.length;base+=320){
+    im.fill(0);
+    for(let i=0;i<N;i++)re[reverse[i]]=pcm[base+i]*window[i];
+    for(let len=2;len<=N;len*=2){
+      const half=len>>1;
+      for(let i=0;i<N;i+=len)for(let j=0;j<half;j++){
+        const a=i+j,b=a+half,k=j*N/len;
+        const x=re[b]*cosine[k]-im[b]*sine[k],y=im[b]*cosine[k]+re[b]*sine[k];
+        re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y;
+      }
+    }
+    const limits=[17,46,99,212];
+    for(let b=0;b<3;b++){
+      let m=0,hi=0;
+      for(let j=limits[b];j<limits[b+1];j++){
+        let e=(re[j]*re[j]+im[j]*im[j])*j;
+        if(e>hi){hi=e;m=j}
+      }
+      out+=String.fromCharCode(hi>100000 ? 257+m:256);
+    }
+  }
+  return out;
+}
+function soundScore(key,query){
+  let count=Math.floor(query.length/3);
+  if(count<30||key.length<query.length||new Set(query).size<9)return 0;
+  let best=0;
+  for(let pos=0;pos<=key.length-query.length;pos+=3){
+    let score=0;
+    for(let i=0;i<query.length;i++){
+      const n=query.charCodeAt(i);
+      if(n===256)continue;
+      const diff=Math.abs(n-key.charCodeAt(pos+i));
+      if(diff===0)score+=1;
+      else if(diff===1)score+=.6;
+    }
+    if(score>best)best=score;
+  }
+  return best/query.length;
+}
+function pulsePhase(pcm,bpm,offset=0){
+  if(!(bpm>=55&&bpm<=190))return -1;
+  let x=0,y=0,total=0,prev=0,low=0;
+  for(let i=0;i+40<=pcm.length;i+=40){
+    let energy=0;
+    for(let j=0;j<40;j++){low+=.22*(pcm[i+j]-low);energy+=low*low}
+    let rms=Math.sqrt(energy/40),w=Math.max(0,rms-prev);
+    const a=2*Math.PI*bpm/60*(offset+i/4000);
+    x+=Math.cos(a)*w;y+=Math.sin(a)*w;total+=w;prev=rms;
+  }
+  if(!total||Math.hypot(x,y)/total<.13)return -1;
+  return ((Math.atan2(y,x)/(2*Math.PI)+1)%1)*60/bpm;
+}
+function alignedFade(seconds,duration,a,b){
+  if(!(seconds>=2&&a?.phase>=0&&b?.phase>=0&&a.bpm&&b.bpm&&duration>seconds))return seconds;
+  let ratio=a.bpm/b.bpm;
+  if(ratio>1.8)ratio/=2;if(ratio<.56)ratio*=2;
+  if(Math.abs(ratio-1)>.055)return seconds;
+  const period=60/a.bpm,offset=a.phase-b.phase/ratio;
+  const start=offset+Math.ceil((duration-seconds-offset)/period)*period;
+  return Math.max(0,duration-start);
+}
+function beatRate(a,b){
+  if(!(a?.phase>=0&&b?.phase>=0&&a.bpm&&b.bpm))return 1;
+  let rate=a.bpm/b.bpm;
+  if(rate>1.8)rate/=2;if(rate<.56)rate*=2;
+  return Math.abs(rate-1)<=.055?rate:1;
+}

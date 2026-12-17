@@ -66,6 +66,7 @@ struct Detail:View{
                 if let info=p.detail{Text(info).font(.subheadline)}
                 Text("\(rows.filter{$0.file != nil}.count) sur \(rows.count) hors ligne").font(.caption).foregroundStyle(.secondary)
                 StartButtons(items:rows)
+                PrepareLyrics(items:rows)
                 if isMix{Button("Enregistrer dans mes playlists"){name=p.name;naming=true}}
                 else{Button{adding=true}label:{Label("Ajouter des titres",systemImage:"plus")}}
             }
