@@ -1,4 +1,4 @@
-let studio={eq:[0,0,0],normalize:true,stats:{},seconds:{},analysis:{},recent:[],lyrics:{},last:'',position:0};
+let studio={autoWords:true,eq:[0,0,0],normalize:true,stats:{},seconds:{},analysis:{},recent:[],lyrics:{},last:'',position:0};
 let shareCode='',ollamaBusy=false,deadline=0,sleepHandle,lyricsFor='',ctx,bands,preamp,lastTick=0,lastSave=0;
 function studioTab(){
   const similar=JSON.parse(duplicateGroups(JSON.stringify(db))).flat().map(i=>songs.get(i)).filter(Boolean);
@@ -13,7 +13,7 @@ function studioTab(){
   const resume=resumeButton();
   const panel=`<div class="box">
     <div class="eyebrow">${svg('wave')}ÉCOUTE LOCALE</div>
-    <div class="actions" style="margin-top:16px">${btn('dj','spark','DJ personnel','primary')}${resume}${btn('large','external','Grandes commandes')}${btn('kara','note','Karaoké')}</div>
+    <div class="actions" style="margin-top:16px">${btn('dj','spark','DJ personnel','primary')}${resume}${btn('large','external','Grandes commandes')}${btn('kara','note','Paroles · Karaoké')}</div>
     <p id="tone" style="margin-bottom:0">${encode(profileLine())}</p></div>`;
   const sound=bar('Son et sommeil',btn('flat','reload','Réinitialiser le son','chip'))+
     `<div class="box">
@@ -28,7 +28,10 @@ function studioTab(){
     </div>${shareCode&&shareCode!=='waiting'?'<img alt="Code d’association privé" width="246" src="data:image/png;base64,'+encode(shareCode)+'">':''}</div>`;
   const stats=bar('Statistiques',btn('forget','x','Effacer les écoutes','chip'))+`<div class="box"><h2>${plays} lectures · ${Math.floor(total/3600)} h ${Math.floor(total/60)%60} min ${Math.floor(total%60)} s</h2><p>Artistes les plus écoutés</p>${summary}</div>`;
   const matches=bar('Doublons possibles')+(similar.length?`<div class="box"><p>Même titre et même artiste. Compare les enregistrements avant de trier tes fichiers. Les copies identiques sont déjà regroupées.</p>${btn('dupes','lists','Comparer '+count(similar.length))}</div>`:'<p>Les copies identiques sont regroupées. Aucun autre doublon repéré.</p>');
-  return panel+sound+wifi+stats+matches+bar('Écoutes récentes')+(recent.length?table(recent):'<p>Ton historique apparaîtra ici.</p>');
+  const captions=bar('Paroles hors ligne')+`<div class="setting">
+    <p>Pour les morceaux sans paroles, Auralis envoie le titre et l’artiste à LRCLIB. Les paroles trouvées restent sur ce PC.</p>
+    <div class="actions" style="margin-top:14px">${btn('autoWords','note',studio.autoWords?'Paroles automatiques · Oui':'Paroles automatiques · Non',studio.autoWords?'chip on':'chip')}${btn('clearWords','x','Effacer les téléchargements','chip')}</div></div>`;
+  return panel+sound+captions+wifi+stats+matches+bar('Écoutes récentes')+(recent.length?table(recent):'<p>Ton historique apparaîtra ici.</p>');
 }
 function resumeButton(){
   return studio.position>1&&songs.get(studio.last)?.file&&current()?.id!==studio.last?btn('resumeTrack','play','Reprendre à '+duration(studio.position)):'';
@@ -107,22 +110,45 @@ function played(t){
   studio.stats[t.id]=(studio.stats[t.id]||0)+1;
   studio.recent=[t.id,...studio.recent.filter(x=>x!==t.id)].slice(0,100);
   mark();persist();if($('tone'))$('tone').textContent=profileLine();
+  askWords(t);
   if($('lyricLine'))showKara();
+}
+let storedWords={};
+function askWords(t,force=false){
+  if(!t?.file||online||studio.lyrics[t.id]?.length)return;
+  storedWords={file:t.file,busy:true,status:studio.autoWords||force?'Recherche des paroles…':'Lecture hors ligne…'};
+  const d=active?.audio.duration;
+  send('words',{data:t.file,online:!!studio.autoWords||force,force,seconds:Number.isFinite(d)?d:0});
+  karaLine();
+}
+function receivedWords(m){
+  if(!m.file||m.file!==current()?.file||online||studio.lyrics[current().id]?.length)return;
+  storedWords={file:m.file,text:m.text||'',lines:timedLyrics(m.text||''),status:m.status};
+  karaLine();
 }
 function showKara(){
   if(!current()||online)return notify('Lance un fichier local avant le karaoké.');
   lyricsFor=current().id;
   $('large').classList.add('lyrics');
-  $('driver').innerHTML=`<small>${encode(current().title)}</small><h2 id="lyricLine"></h2><p id="afterLine"></p>${btn('importLRC','up','Choisir un fichier .lrc','chip')}`;
+  $('driver').innerHTML=`<small>${encode(current().title)}</small><small id="wordsStatus" aria-live="polite"></small><h2 id="lyricLine"></h2><p id="afterLine"></p><div id="plainWords" hidden tabindex="0"></div><div class="actions">${btn('retryWords','globe','Rechercher sur LRCLIB','chip')}${btn('importLRC','up','Choisir un fichier .lrc','chip')}</div>`;
+  if(storedWords.file!==current().file)askWords(current());
   karaLine();if(!$('large').open)$('large').showModal();
 }
 function karaLine(){
-  if(!$('lyricLine'))return;
-  const lines=studio.lyrics[lyricsFor]||[];
+  if(!$('lyricLine')||!current()||lyricsFor!==current().id)return;
+  const manual=studio.lyrics[lyricsFor];
+  const found=storedWords.file===current().file?storedWords:{};
+  const lines=manual?.length?manual:(found.lines||[]);
+  const plain=lines.length?'':(found.text||'');
   const sec=active?.audio.currentTime||0;
   let i=0;while(i<lines.length&&lines[i].s<=sec)i++;
-  $('lyricLine').textContent=lines[i-1]?.words||(lines.length?'♪':'Ajoute tes paroles synchronisées');
+  const message=manual?.length?'Ton fichier LRC':(found.status||'');
+  $('wordsStatus').textContent=message+(lines.length?' · Synchronisées':plain?' · Texte simple':'');
+  $('lyricLine').textContent=lines[i-1]?.words||(lines.length?'♪':'');
   $('afterLine').textContent=lines[i]?.words||'';
+  if($('plainWords').textContent!==plain){$('plainWords').textContent=plain;$('plainWords').scrollTop=0}
+  $('plainWords').hidden=!plain;
+  document.querySelector('[data-a="retryWords"]').hidden=!!(lines.length||plain||found.busy);
 }
 $('lrc').onchange=async e=>{
   const id=lyricsFor,f=e.target.files[0];e.target.value='';if(!f)return;
@@ -151,6 +177,13 @@ function studioAction(a){
    case 'normal':studio.normalize=!studio.normalize;applyBands();persist();render();break;
    case 'flat':studio.eq=[0,0,0];applyBands();persist();render();break;
    case 'kara':showKara();break;
+   case 'autoWords':
+    studio.autoWords=!studio.autoWords;persist();render();
+    if(!studio.autoWords)send('cancelWords');
+    if(current()&&!online)askWords(current());break;
+   case 'clearWords':
+    modal('Effacer les paroles téléchargées ?','<p>Les fichiers LRC que tu as importés seront conservés.</p>',()=>send('forgetWords'),'Effacer');break;
+   case 'retryWords':if(!storedWords.busy)askWords(current(),true);break;
    case 'importLRC':$('lrc').click();break;
    case 'large':driverUpdate();$('large').showModal();break;
    case 'leave':$('large').close();break;

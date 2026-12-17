@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Auralis")]
 [assembly: AssemblyProduct("Auralis")]
-[assembly: AssemblyVersion("4.0.0.0")]
-[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyFileVersion("4.1.0.0")]
 
 internal static class Program
 {
@@ -98,6 +98,9 @@ internal class MessageData
     public string cmd { get; set; }
     public string data { get; set; }
     public bool ai {get;set;}
+    public bool online {get;set;}
+    public bool force {get;set;}
+    public double seconds {get;set;}
     public double left { get; set; }
     public double top { get; set; }
     public double right { get; set; }
@@ -123,6 +126,7 @@ internal sealed partial class PlayerWindow : Form
 
     public PlayerWindow()
     {
+        words=new OfflineLyrics((file,text,status)=>Tell(new{type="words",file,text,status}));
         Text = "Auralis";
         BackColor = Color.FromArgb(14,17,22);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -144,7 +148,7 @@ internal sealed partial class PlayerWindow : Form
             }
             catch (Exception ex) { Program.Report(ex); Close(); }
         };
-        FormClosing += (s,e) => {if(sharing!=null)StopSharing();};
+        FormClosing += (s,e) => {words.Cancel();if(sharing!=null)StopSharing();};
         Resize += (s,e) => LayoutLyra();
     }
 
@@ -232,6 +236,7 @@ internal sealed partial class PlayerWindow : Form
             {
                 case "ready":
                     Program.Log("Local UI ready");
+                    if(Program.Test)await OfflineLyrics.Verify();
                     if (File.Exists(folderPath)) folder = File.ReadAllText(folderPath);
                     Tell(new { type = "start", state = File.Exists(statePath) ? File.ReadAllText(statePath) : "", test = Program.Test });
                     if (Program.Test) folder = MusicIndex.Fixture(Program.Home);
@@ -246,6 +251,12 @@ internal sealed partial class PlayerWindow : Form
                 case "save":
                     if (m.data != null && m.data.Length < 24000000) Program.Save(statePath,m.data);
                     else Tell(new { type="notice", text="La bibliothèque est trop grande pour être enregistrée." });
+                    break;
+                case "words": await Lyrics(m);break;
+                case "cancelWords": words.Cancel();break;
+                case "forgetWords":
+                    words.Clear();
+                    Tell(new{type="erasedWords"});
                     break;
                 case "share": await Share(m.data,m.ai); break;
                 case "stopShare": StopSharing();break;

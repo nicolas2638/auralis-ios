@@ -155,7 +155,7 @@ function settings(){
     setting('Exporter tes playlists et favoris','Les fichiers audio restent sur le PC. Tu peux importer ce JSON avec les mêmes morceaux sur ton iPhone.',btn('export','save','Exporter'))+
     setting('Automix','Le fondu s’ajuste à la durée des titres et au tempo disponible.',btn('auto','wave',db.automix?'Activé':'Désactivé',db.automix?'primary':'secondary'))+
     bar('Lyra')+setting('Compte Lyra','Connecte-toi dans le lecteur en ligne. Si le service réclame une fenêtre externe, utilise l’application officielle.',btn('store','store','Lyra pour PC'))+
-    '<p style="margin-top:22px;font-size:12px">Auralis 4.0.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
+    '<p style="margin-top:22px;font-size:12px">Auralis 4.1.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
 }
 function render(){
   const scroll=$('page').scrollTop;
@@ -461,6 +461,16 @@ async function selftest(){
     go('studio');
     if(!document.querySelectorAll('[data-band]').length)throw Error('Studio');
     studioAction('normal');studioAction('sleep15');if(!deadline)throw Error('Sleep');studioAction('sleep0');
+    if(!$('page').querySelector('[data-a="autoWords"]'))throw Error('Missing lyrics controls');
+    active={track:wav,audio:{currentTime:1,paused:true,duration:2}};
+    receivedWords({file:wav.file,text:'[00:00.01]Vérification',status:'Test local'});
+    showKara();
+    if($('lyricLine').textContent!=='Vérification')throw Error('LRC display');
+    receivedWords({file:wav.file,text:'Essai <b> texte',status:'Test local'});
+    if($('plainWords').textContent!=='Essai <b> texte'||$('plainWords').children.length)throw Error('Plain lyrics');
+    receivedWords({file:mp3.file,text:'Wrong track',status:''});
+    if($('plainWords').textContent!=='Essai <b> texte')throw Error('Stale lyrics');
+    $('large').close();active=null;
     const checkAudio=new Audio();checkAudio.muted=true;
     const check={audio:checkAudio};connectSound(check);applyBands();
     if(bands.length!==3||!check.node)throw Error('EQ');
@@ -480,6 +490,11 @@ window.chrome.webview.addEventListener('message',async event=>{
       rebuild();render();
     }else if(m.type==='isolationPassed'&&testing){
       send('closeLyra');go('library');send('test',{data:'PASS'});
+    }else if(m.type==='words'){
+      receivedWords(m);
+    }else if(m.type==='erasedWords'){
+      storedWords={file:current()?.file,status:'Paroles téléchargées effacées.'};
+      karaLine();notify('Paroles téléchargées effacées. Tes fichiers LRC sont conservés.');
     }else if(m.type==='sharing'){
       shareCode=m.qr;if(tab==='studio'){render();if(shareCode&&shareCode!=='waiting')document.querySelector('.setting img')?.scrollIntoView({block:'center'})}
     }else if(m.type==='sharedLists'){

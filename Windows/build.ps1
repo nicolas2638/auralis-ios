@@ -40,11 +40,11 @@ $icon.Write($all.ToArray())
 $icon.Dispose()
 $img.Dispose()
 $all.Dispose()
-$out='Auralis-4.0.0-Windows.exe'
+$out='Auralis-4.1.0-Windows.exe'
 $flags=@('/nologo','/target:winexe','/platform:x64','/optimize+','/deterministic+','/langversion:latest','/utf8output','/codepage:65001',
     '/win32icon:Auralis.ico','/win32manifest:Windows/app.manifest','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Core.dll',
     "/r:$core","/r:$forms","/resource:$core,Microsoft.Web.WebView2.Core.dll","/resource:$forms,Microsoft.Web.WebView2.WinForms.dll",
-    "/resource:$loader,WebView2Loader.dll",'/resource:Auralis.html,Auralis.html',"/out:$out",'Windows/Program.cs','Windows/MusicIndex.cs','Windows/FolderPicker.cs','Windows/Studio.cs','/resource:AuralisShare.exe,AuralisShare.exe')
+    "/resource:$loader,WebView2Loader.dll",'/resource:Auralis.html,Auralis.html',"/out:$out",'Windows/Program.cs','Windows/MusicIndex.cs','Windows/FolderPicker.cs','Windows/Studio.cs','Windows/OfflineLyrics.cs','/resource:AuralisShare.exe,AuralisShare.exe')
 & $csc @flags
 if ($LASTEXITCODE) {throw "Compile failed"}
 Get-FileHash $out -Algorithm SHA256 | ForEach-Object { Write-Output ("AURALIS_SHA256="+$_.Hash) }

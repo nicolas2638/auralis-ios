@@ -26,6 +26,12 @@ Avec Visual Studio 2022 ou plus récent, les outils .NET Framework, NuGet et Nod
     go build -trimpath -o ../AuralisShare.exe .
     Pop-Location
     ./Windows/build.ps1
-    Start-Process ./Auralis-4.0.0-Windows.exe -ArgumentList --self-test -Wait
+    Start-Process ./Auralis-4.1.0-Windows.exe -ArgumentList --self-test -Wait
 
 Le test démarre l’exécutable dans un profil temporaire. Il génère un WAV et un MP3 synthétiques, vérifie le décodage, les tags ID3, les favoris, les listes et l’isolation du volet web sans contacter Lyra.
+
+### Paroles hors ligne
+
+Lors de la lecture locale, Auralis cherche d’abord un fichier LRC importé puis une copie dans le profil Windows. Si les deux manquent, il demande le titre et, si connu, l’artiste à [LRCLIB](https://lrclib.net/). La durée sert au choix sur le PC. Les réponses retenues sont stockées dans le sous-dossier LRCLIB de %LOCALAPPDATA%\AuralisDesktop, hors des sauvegardes JSON et des transferts Wi-Fi. Le texte simple s’affiche lorsque la synchronisation manque. Les recherches sans résultat fiable attendent 24 h avant un nouvel essai automatique.
+
+Dans Studio → Paroles hors ligne, désactive la recherche automatique ou efface les téléchargements. Dans Studio → Paroles · Karaoké, tu peux aussi importer ton propre fichier .lrc. Les titres lus dans le lecteur externe Lyra restent séparés.

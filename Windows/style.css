@@ -113,3 +113,11 @@ dialog::backdrop{background:#060809af;backdrop-filter:blur(5px)}#fields{margin:2
 #lyricLine{font-size:clamp(24px,4vw,48px);color:var(--mint);margin:20px auto}
 #afterLine{font-size:22px}
 @media(max-height:700px){.brand{padding-top:10px}.label{padding-top:12px}.label.row{padding-top:4px}aside button:not(.icon){padding:6px 10px;min-height:32px}}
+
+#large.lyrics #driver{padding:18px 0 24px;font-size:20px;letter-spacing:normal}
+#driver small{display:block;font-size:16px;margin:6px auto}
+#driver #wordsStatus{font-size:13px;font-weight:450}
+#driver .actions{justify-content:center;margin-top:18px}
+#driver [hidden]{display:none!important}
+#plainWords{max-height:34vh;overflow:auto;white-space:pre-wrap;line-height:1.75;font-weight:450;font-size:19px;color:#e0fff3;margin:18px auto 0}
+#lyricLine:empty,#afterLine:empty{display:none}
