@@ -13,7 +13,7 @@ node Checks/verify.mjs
 node Android/test.mjs
 aapt2 compile --dir tmp/res -o tmp/res.zip
 aapt2 link -I "$A" -o tmp/base.apk --manifest Android/AndroidManifest.xml -A tmp/assets tmp/res.zip
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$A" -d tmp/classes Android/*.java
+javac -encoding UTF-8 --release 8 -classpath "$A" -d tmp/classes Android/*.java
 d8 --lib "$A" --min-api 26 --output tmp/dex tmp/classes/be/auralis/music/*.class
 (cd tmp/dex && zip -q ../base.apk classes*.dex)
 zipalign -f -p 4 tmp/base.apk tmp/aligned.apk
