@@ -157,6 +157,7 @@ struct StudioPanel:View{
                 }
                 MixSwitch()
             }
+            LyricsPreferences()
             Section("Sommeil"){
                 if let d=p.sleepUntil {Text("Arrêt à "+d.formatted(date:.omitted,time:.shortened));Button("Annuler l’arrêt"){p.sleep(0)}}
                 HStack{ForEach([15,30,60],id:\.self){m in Button("\(m) min"){p.sleep(m)}.frame(maxWidth:.infinity)}}.buttonStyle(.borderless)

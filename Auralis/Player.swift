@@ -34,6 +34,7 @@ final class Player:NSObject,ObservableObject {
     private var artwork:MPMediaItemArtwork?
     // Only the active audio source should own the lock-screen transport controls.
     var onNativeStart:(()->Void)?
+    var onLocalPlay:((Song)->Void)?
     private var commands:[(MPRemoteCommand,Any)]=[]
     private(set) var hasWebAudio=false
     override init(){
@@ -208,6 +209,9 @@ final class Player:NSObject,ObservableObject {
             resume()
             if playing && local != nil{
                 log.counts[song.id,default:0]+=1;checkpoint()
+                var now=song
+                if duration>0{now.duration=duration}
+                onLocalPlay?(now)
             }
         }catch{
             if overlap>0{fade=0;automix=false}

@@ -165,6 +165,7 @@ struct Preferences:View{
                 HStack{Text("Fondu maximal");Spacer();Text("\(Int(seconds)) s").monospacedDigit()}
                 Slider(value:$seconds,in:2...10,step:1)
             }footer:{Text("Entre deux fichiers locaux, Automix adapte le fondu à la durée des titres et au tempo lorsqu’il est détecté.")}
+            LyricsPreferences()
             Section("Bibliothèque"){
                 Button("Réafficher les playlists et mixes masqués"){hidden=""}.disabled(hidden.isEmpty)
                 NavigationLink("Artistes et albums"){Artists()}
@@ -173,7 +174,7 @@ struct Preferences:View{
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
-            Section{Text("Auralis 4.0 · iPhone").font(.headline)
+            Section{Text("Auralis 4.1 · iPhone").font(.headline)
                 Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Lyra se connecte à son site quand tu ouvres son onglet. Tes listes locales restent sur cet iPhone.").font(.footnote)
             }
         }.navigationTitle("Réglages")

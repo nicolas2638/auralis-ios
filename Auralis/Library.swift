@@ -154,6 +154,14 @@ enum FileImport {
     var busy:Bool{!status.isEmpty}
     private var protectedDB=false
     init(){
+        player.onLocalPlay={ [weak self] song in
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"]==nil else{return}
+            Task{ @MainActor in
+                var t=song
+                t.lyrics=self?.song(song.id)?.lyrics ?? t.lyrics
+                OfflineLyrics.shared.enqueue(t)
+            }
+        }
         do{
             for url in [Library.music,Library.storage]{try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)}
             if FileManager.default.fileExists(atPath:database.path){

@@ -125,9 +125,9 @@ struct Lyrics:View{
     @EnvironmentObject var lib:Library
     @EnvironmentObject var p:Player
     @State var lines=[Line]()
+    @ObservedObject var words=OfflineLyrics.shared
     @State var picking=false
     @State var target=""
-    @State var status=""
     var active:Int?{lines.last(where:{($0.time ?? .infinity)<=p.elapsed})?.id}
     var body:some View{
         ScrollViewReader{proxy in
@@ -135,11 +135,14 @@ struct Lyrics:View{
                 VStack(alignment:.leading,spacing:16){
                     if let song=p.current{
                         Text(song.display).font(.title2.bold())
-                        Button("Importer un fichier .lrc"){target=song.id;picking=true}
                         if lines.isEmpty{
-                            Text(status.isEmpty ? "Aucune parole intégrée. La recherche envoie le titre et l’artiste à LRCLIB.":status).foregroundStyle(.secondary)
-                            Button("Chercher sur LRCLIB"){Task{await find(song)}}.disabled(status=="Recherche…")
+                            Text(words.note(song)).foregroundStyle(.secondary)
+                            Button("Rechercher sur LRCLIB"){words.enqueue(lib.song(song.id) ?? song,manual:true)}
+                            Text("Envoie le titre et l’artiste à LRCLIB.").font(.caption).foregroundStyle(.secondary)
+                        }else{
+                            Label((lib.song(song.id)?.lyrics?.isEmpty == false ? "Paroles locales":"LRCLIB · Hors ligne") + (lines.contains{$0.time != nil} ? " · Synchronisées":" · Texte"),systemImage:"checkmark.circle.fill").font(.caption).foregroundStyle(mint)
                         }
+                        Button("Importer un fichier .lrc"){target=song.id;picking=true}
                         ForEach(lines){l in
                             Text(l.text).font(.title3.bold()).foregroundStyle(active==l.id ? mint:Color.white.opacity(l.time==nil ? 0.9:0.6))
                                 .id(l.id).onTapGesture{if let t=l.time{p.seek(t)}}
@@ -147,7 +150,7 @@ struct Lyrics:View{
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding()
             }.onChange(of:active){id in if let id{withAnimation{proxy.scrollTo(id,anchor:.center)}}}
-        }.onAppear{reload()}.onChange(of:p.current?.id){_ in reload()}.navigationTitle("Karaoké")
+        }.onAppear{reload()}.onChange(of:words.revision){_ in reload()}.onChange(of:p.current?.id){_ in reload()}.navigationTitle("Paroles")
         .fileImporter(isPresented:$picking,allowedContentTypes:[.data]){res in
             do{
                 let url=try res.get()
@@ -160,7 +163,7 @@ struct Lyrics:View{
             }catch{lib.notice=error.localizedDescription}
         }
     }
-    func reload(){status="";lines=parse(p.current.flatMap{lib.song($0.id)?.lyrics ?? $0.lyrics} ?? "")}
+    func reload(){lines=parse(p.current.map{words.text(lib.song($0.id) ?? $0)} ?? "")}
     func parse(_ raw:String)->[Line]{
         var output=[Line]()
         for row in raw.components(separatedBy:.newlines) where !row.isEmpty{
@@ -175,22 +178,5 @@ struct Lyrics:View{
             output.append(Line(id:output.count,time:time,text:value))
         }
         return output
-    }
-    func find(_ song:Song)async{
-        status="Recherche…"
-        var c=URLComponents(string:"https://lrclib.net/api/search")!
-        c.queryItems=[URLQueryItem(name:"track_name",value:song.title)]
-        if !song.artist.isEmpty{c.queryItems?.append(URLQueryItem(name:"artist_name",value:song.artist))}
-        do{
-            struct Result:Decodable{let duration:Double?,syncedLyrics:String?,plainLyrics:String?}
-            let (data,_)=try await URLSession.shared.data(from:c.url!)
-            let results=try JSONDecoder().decode([Result].self,from:data)
-            guard p.current?.id==song.id else{return}
-            let selected=results.first{song.duration<=0 || abs(($0.duration ?? song.duration)-song.duration)<6}
-            guard let raw=selected?.syncedLyrics ?? selected?.plainLyrics,!raw.isEmpty else{status="Aucune parole correspondante.";return}
-            lines=parse(raw)
-            if let i=lib.index[song.id]{lib.db.tracks[i].lyrics=raw;lib.save(false)}
-            status=""
-        }catch{if p.current?.id==song.id{status="Recherche indisponible. Réessaie avec Internet."}}
     }
 }
