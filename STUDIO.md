@@ -1,4 +1,21 @@
-# Auralis 4.1 · Studio
+# Auralis 5.0 · Studio
+
+## Nouveautés de la version 5
+
+| Fonction | Pour l’utiliser |
+| --- | --- |
+| Reprise entre appareils | Dans Studio sur Windows, active le partage Wi-Fi puis scanne le QR avec Auralis 5 sur ton téléphone. Choisis **Continuer sur le PC** ou **Continuer sur ce téléphone**. Sur iPhone, le bouton indique **Continuer sur cet iPhone**. La reprise utilise la position du même fichier audio sur les deux appareils. |
+| Automix | Active Automix et écoute plusieurs titres locaux. Quand la pulsation est repérable et les tempos assez proches, le lecteur cale le départ du fondu et ajuste brièvement la vitesse. Les basses passent d’un titre à l’autre si la sortie permet l’égalisation. Sinon, le fondu classique reste disponible. |
+| Préparation des paroles | Dans une playlist, choisis **Préparer les paroles** avant de partir. Les titres locaux sont traités l’un après l’autre. Garde Auralis ouvert. Une demande explicite peut chercher des paroles même si la recherche automatique est désactivée. |
+| Recherche par paroles | Depuis Studio, saisis quelques mots consécutifs du refrain. La recherche parcourt les paroles enregistrées sur l’appareil, même sans Internet. |
+| Reconnaissance d’un morceau | Dans Studio, lance d’abord l’analyse de tes fichiers. Laisse l’application ouverte pendant la préparation. Ensuite, lance une écoute de six secondes près de la source musicale. Les empreintes restent sur l’appareil et couvrent les dix premières minutes de chaque fichier analysé. Le résultat dépend de la qualité du son, du bruit ambiant et de la version du titre. |
+| Mode voiture | Configure-le à l’arrêt. Essaie **Lecture**, **Pause**, **Suivant**, **Précédent** ou **Favori**. La reconnaissance vocale dépend des langues et services disponibles. Sur Android, le moteur vocal du téléphone peut utiliser Internet. Sur Windows, installe une langue de reconnaissance vocale si elle manque. Le mode voiture fonctionne aussi avec les grands boutons. |
+| Préréglages EQ | Essaie les préréglages de basses, voix, concert ou douceur. Modifie les trois curseurs puis mémorise ta courbe pour la retrouver plus tard. |
+| Télécommande | Après association au PC, utilise les boutons de lecture, pause, précédent et suivant. L’accès se termine quand tu arrêtes le partage ou quand la session expire. |
+| Couleurs | Choisis **Pochette**, **Menthe**, **Ambre** ou **Lavande**. Le mode pochette adapte la couleur d’accent à l’image intégrée au morceau. Les pochettes absentes ou sans couleur distincte utilisent la menthe. |
+| Vérifier les mises à jour | Dans Studio, lance la vérification. Elle compare la version locale au fichier `version.json` de la branche `auralis-5` sur GitHub. Tu choisis si tu veux consulter la nouvelle compilation. L’installation et la signature restent manuelles. |
+
+Les commandes et la reprise concernent la musique locale. Pour passer d’un téléphone à l’autre, passe par le PC avec le même morceau sur les trois appareils. Les téléphones ne sont pas reliés directement. La session ne transmet aucune clé de signature.
 
 ## Première écoute
 
@@ -39,13 +56,13 @@ La vérification Android utilise une application de test séparée. Elle interro
 4. Pour récupérer des favoris et playlists du téléphone sur le PC, choisis **Proposer mes listes au PC** et valide leur fusion sur Windows. Les ajouts sont fusionnés. Les suppressions ne se propagent pas automatiquement.
 5. Pour transférer les changements sur un autre appareil, arrête puis relance le partage. Termine le partage quand tu as fini. Une session expire au bout d’une heure.
 
-Le QR code donne accès aux fichiers musicaux pris en charge dans le dossier choisi et ses sous-dossiers, aux listes et éventuellement au modèle local. Garde-le privé. Auralis utilise une connexion TLS avec empreinte du certificat et un jeton aléatoire. Le PC n’accepte aucun chemin de fichier envoyé par le téléphone.
+Le QR code permet de voir le titre local en cours et de piloter le lecteur du PC. Il donne accès aux fichiers musicaux pris en charge dans le dossier choisi et ses sous-dossiers, aux listes et éventuellement au modèle local. Garde-le privé. Auralis utilise une connexion TLS avec empreinte du certificat et un jeton aléatoire. Le PC n’accepte aucun chemin de fichier envoyé par le téléphone.
 
 Pour le mode Ollama, démarre Ollama avec le modèle qwen3:8b sur le PC. Seule la demande est transmise au modèle via l’adresse de boucle locale. Il n’est pas nécessaire d’exposer le port d’Ollama au réseau.
 
 ## Installation et voiture
 
-- L’APK de test exige Android 8 ou plus récent et un composant Android System WebView à jour. Son identifiant est distinct de la version 4.0 pour éviter d’avoir à la désinstaller. Les deux bibliothèques restent séparées. La signature de test est générée pour chaque compilation.
+- L’APK de test exige Android 8 ou plus récent et un composant Android System WebView à jour. Son identifiant est distinct des versions 4.0 et 4.1 pour éviter d’avoir à la désinstaller. Les deux bibliothèques restent séparées. La signature de test est générée pour chaque compilation.
 - L’IPA arm64 cible iOS 16 ou plus récent. La sortie GitHub est non signée. Conserve une sauvegarde de tes listes et les originaux de tes morceaux avant une réinstallation.
 - Le programme Windows x64 est non signé. Il utilise .NET Framework 4.8 et Microsoft Edge WebView2.
 - Le service Android Auto publie la bibliothèque locale via MediaBrowserService. Google peut limiter la visibilité des APK de test dans Android Auto.
@@ -54,6 +71,6 @@ Pour le mode Ollama, démarre Ollama avec le modèle qwen3:8b sur le PC. Seule l
 
 ## Sources et vérification
 
-Les workflows Studio utilisent la branche paroles-hors-ligne. Ils ciblent un exécuteur macOS pour iPhone, Windows pour le PC et Linux pour Android. Les anciens workflows gardent leurs propres branches. Les fichiers texte d’Auralis contiennent le moteur partagé. Les tests de logique se lancent avec `node Checks/verify.mjs` et `node Android/test.mjs`.
+Les workflows Studio utilisent la branche `auralis-5`. Ils ciblent un exécuteur macOS pour iPhone, Windows pour le PC et Linux pour Android. Les anciens workflows gardent leurs propres branches. Les fichiers texte d’Auralis contiennent le moteur partagé. Les tests de logique se lancent avec `node Checks/verify.mjs`, `node Android/test.mjs`, `node Checks/windows.mjs` et `node PlayTests/relay.mjs`.
 
 Le lecteur QR Android utilise ZXing Core 3.5.3 sous licence Apache 2.0. Le générateur de QR sur le PC utilise go-qrcode sous licence MIT. Le lecteur Windows intègre le chargeur et les bibliothèques du SDK Microsoft WebView2. Voir les conditions des projets respectifs avant redistribution.
