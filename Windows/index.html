@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none';">
+<title>Auralis</title>
+<style>/*style*/</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg viewBox="0 0 42 38" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"><path d="M4 23v-6m8 13V9m8 26V3m8 26V10m8 12v-6"/></svg>Auralis</div>
+  <nav>
+    <div class="label">ÉCOUTER</div>
+    <button data-tab="library" class="selected" data-i="library">Bibliothèque</button>
+    <button data-tab="fav" data-i="heart">Favoris</button>
+    <button data-tab="mix" data-i="spark">Pour toi</button>
+    <button data-tab="lyra" data-i="globe">Lyra<span class="dot" id="lyralight"></span></button>
+    <div class="label row">PLAYLISTS<button data-a="new" data-i="plus" class="icon" title="Créer une playlist"></button></div>
+    <button data-tab="lists" data-i="lists">Mes playlists</button>
+  </nav>
+  <div id="shortcuts"></div>
+  <div class="navbottom">
+    <button data-a="folder" data-i="folder" id="choose">Ouvrir un dossier</button>
+    <button data-tab="manage" data-i="gear">Réglages</button>
+  </div>
+</aside>
+<main>
+  <header>
+    <div id="bread"></div>
+    <label class="search" id="searchbar"><span data-i="search"></span><input id="filter" type="search" placeholder="Rechercher un titre, un artiste…" aria-label="Rechercher"><kbd>Ctrl K</kbd></label>
+    <div class="row" id="webtools" hidden>
+      <button data-a="reloadLyra" data-i="reload" title="Recharger Lyra" class="icon"></button>
+      <button data-a="browser" data-i="external">Navigateur</button>
+      <button data-a="store" data-i="store">Lyra pour PC</button>
+      <button data-a="closeLyra" data-i="x" class="icon" title="Fermer le lecteur Lyra"></button>
+    </div>
+  </header>
+  <section id="page"></section>
+  <section id="web" hidden><div id="onlinehint"><span>Lyra en ligne</span><button class="primary" data-a="showLyra" data-i="globe">Ouvrir le lecteur</button></div></section>
+</main>
+<footer>
+  <div class="now"><div id="cover"></div><div class="info"><strong id="trackTitle">Auralis</strong><small id="artist">Aucun titre en cours</small></div><button id="nowfav" data-a="favNow" data-i="heart" class="icon" title="Ajouter aux favoris"></button></div>
+  <div class="transport">
+    <div class="controls">
+      <button data-a="shuffle" id="shuffle" class="icon" data-i="shuffle" title="Lecture aléatoire"></button>
+      <button data-a="prev" class="icon" data-i="prev" title="Précédent"></button>
+      <button data-a="toggle" id="toggle" data-i="play" class="round" title="Lecture ou pause"></button>
+      <button data-a="next" class="icon" data-i="next" title="Suivant"></button>
+      <button data-a="repeat" id="repeat" data-i="repeat" class="icon" title="Répéter la file"></button>
+    </div>
+    <div class="timeline"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="Position de lecture"><time id="duration">0:00</time></div>
+  </div>
+  <div class="right">
+    <button class="chip" id="auto" data-a="auto" data-i="wave" title="Fondu automatique entre les morceaux">Automix</button>
+    <button data-a="mute" data-i="sound" class="icon" id="sound" title="Couper ou rétablir le son"></button>
+    <input type="range" id="volume" min="0" max="1" value="0.8" step="0.01" aria-label="Volume">
+  </div>
+</footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="modal"><form id="form"><div class="row"><h2 id="modalTitle"></h2><button type="button" class="icon" data-a="cancel" data-i="x" title="Fermer"></button></div><div id="fields"></div><div class="row end"><button type="button" data-a="cancel" class="secondary">Annuler</button><button type="submit" id="submit" class="primary">Enregistrer</button></div></form></dialog>
+<input id="import" type="file" accept=".json,.txt,application/json" multiple hidden>
+<!--app-->
+</body>
+</html>

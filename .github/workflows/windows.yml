@@ -1,0 +1,44 @@
+name: Auralis Windows 11 x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-auralis]
+    paths: ['Windows/**', 'Auralis/*.txt', '.github/workflows/windows.yml', 'Checks/**']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tests des playlists, favoris et transitions
+        run: node Checks/verify.mjs
+      - name: Compilation Windows x64
+        run: ./Windows/build.ps1
+      - name: Test du lecteur dans Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-gpu'
+          $p = Start-Process -FilePath "$PWD/Auralis-3.1.0-Windows.exe" -ArgumentList '--self-test' -PassThru
+          $finished=$p.WaitForExit(55000)
+          if (Test-Path test.log) { Get-Content test.log }
+          if (!$finished) { $p.Kill(); throw "Test timeout" }
+          if ($p.ExitCode -ne 0) { throw "Player self-test failed ($($p.ExitCode))" }
+          if (!(Select-String '^PASS$' -Path test.log -Quiet)) {throw 'No playback test result'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Apercu-Windows
+          path: preview.png
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-Windows-x64
+          path: Auralis-3.1.0-Windows.exe
+          if-no-files-found: error
+          retention-days: 14
