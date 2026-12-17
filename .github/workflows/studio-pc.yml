@@ -1,8 +1,8 @@
-name: Auralis 4.1 Windows 11 x64
+name: Auralis 5 Windows 11 x64
 on:
   workflow_dispatch:
   push:
-    branches: [paroles-hors-ligne]
+    branches: [auralis-5]
     paths: ['Windows/**', 'Companion/**', 'Auralis/*.txt', '.github/workflows/studio-pc.yml', 'Checks/**']
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-gpu'
-          $p = Start-Process -FilePath "$PWD/Auralis-4.1.0-Windows.exe" -ArgumentList '--self-test' -PassThru
+          $p = Start-Process -FilePath "$PWD/Auralis-5.0.0-Windows.exe" -ArgumentList '--self-test' -PassThru
           $finished=$p.WaitForExit(55000)
           if (Test-Path test.log) { Get-Content test.log }
           if (!$finished) { $p.Kill(); throw "Test timeout" }
@@ -54,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Auralis-Windows-x64
-          path: Auralis-4.1.0-Windows.exe
+          path: Auralis-5.0.0-Windows.exe
           if-no-files-found: error
           retention-days: 14

@@ -97,7 +97,7 @@ internal sealed class OfflineLyrics
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         var q=(HttpWebRequest)WebRequest.Create(url);
         q.Accept="application/json";
-        q.UserAgent="Auralis v4.1.0 (https://github.com/nicolas2638/auralis-ios)";
+        q.UserAgent="Auralis v5.0.0 (https://github.com/nicolas2638/auralis-ios)";
         q.AllowAutoRedirect=false;
         q.Timeout=14000; q.ReadWriteTimeout=14000;
         q.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -128,6 +128,12 @@ internal sealed class OfflineLyrics
             }
             throw;
         }
+    }
+    internal string Cached(string file)
+    {
+        var path=Path.Combine(folder,file+".json");
+        if(!File.Exists(path))return "";
+        try{return json.Deserialize<Entry>(File.ReadAllText(path,Program.Utf8))?.text??"";}catch{return "";}
     }
     bool Read(string file,string path,bool force)
     {

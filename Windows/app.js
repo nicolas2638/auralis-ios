@@ -129,7 +129,7 @@ function startPage(){
 }
 function details(p){
   const tracks=p.trackIds.map(id=>songs.get(id)).filter(Boolean);
-  return hero(p.kind+'  ·  '+count(tracks.length),p.name,p.detail||'',actions(tracks),true)+
+  return hero(p.kind+'  ·  '+count(tracks.length),p.name,p.detail||'',actions(tracks)+btn('batchList','note','Préparer les paroles','chip'),true)+
     bar('Titres',p.kind==='Perso'?btn('rename','edit','Renommer')+tool('delete','x','Supprimer la playlist'):btn('copy','plus','Enregistrer une copie'))+
     (tracks.length?table(tracks):empty('plus','Playlist vide','Utilise le bouton + à côté d’un titre de ta bibliothèque.',btn('library','library','Mes morceaux')));
 }
@@ -155,7 +155,7 @@ function settings(){
     setting('Exporter tes playlists et favoris','Les fichiers audio restent sur le PC. Tu peux importer ce JSON avec les mêmes morceaux sur ton iPhone.',btn('export','save','Exporter'))+
     setting('Automix','Le fondu s’ajuste à la durée des titres et au tempo disponible.',btn('auto','wave',db.automix?'Activé':'Désactivé',db.automix?'primary':'secondary'))+
     bar('Lyra')+setting('Compte Lyra','Connecte-toi dans le lecteur en ligne. Si le service réclame une fenêtre externe, utilise l’application officielle.',btn('store','store','Lyra pour PC'))+
-    '<p style="margin-top:22px;font-size:12px">Auralis 4.1.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
+    '<p style="margin-top:22px;font-size:12px">Auralis 5.0.0 · Windows x64 · Les MP3 locaux et les listes Auralis restent sur ce PC.</p>';
 }
 function render(){
   const scroll=$('page').scrollTop;
@@ -203,6 +203,7 @@ function clock(){
   $('seek').disabled=!a?.duration;tint($('seek'));
 }
 function updatePlayer(){
+  updateColors();stateToPhone(true);
   driverUpdate();
   const t=current();
   $('cover').innerHTML=art(t);
@@ -225,12 +226,15 @@ function updatePlayer(){
 }
 function release(obj){
   if(!obj)return;
-  obj.node?.disconnect();obj.level?.disconnect();obj.audio.pause();obj.audio.removeAttribute('src');obj.audio.load();URL.revokeObjectURL(obj.url);
+  obj.node?.disconnect();obj.low?.disconnect();obj.level?.disconnect();obj.audio.pause();obj.audio.removeAttribute('src');obj.audio.load();URL.revokeObjectURL(obj.url);
 }
 function cancelFade(){
   clearInterval(fadeTimer);
   if(outgoing){release(outgoing);outgoing=null}
-  if(active)active.audio.volume=volume;
+  if(active){
+    active.audio.volume=volume;active.audio.playbackRate=1;
+    if(active.low)active.low.gain.value=0;
+  }
 }
 function stop(){
   ++pending;loading=false;cancelFade();const old=active;active=null;release(old);
@@ -274,11 +278,18 @@ async function loadAt(idx,fade=0,resumeAt=0){
     analyzeBlob(t,blob).then(()=>{if(active===obj&&db.automix)preAnalyze()});
     if(fade&&old&&!old.audio.paused){
       outgoing=old;
+      const rate=beatRate(enrich(old.track),enrich(t));
+      a.preservesPitch=true;
+      a.playbackRate=rate;
+      if(obj.low)obj.low.gain.value=-12;
       const start=performance.now();
       const ms=Math.max(150,Math.min(fade,old.audio.duration-old.audio.currentTime)*1000);
       fadeTimer=setInterval(()=>{
         const f=Math.min(1,(performance.now()-start)/ms);
         a.volume=volume*Math.sin(Math.PI*f/2);
+        if(obj.low)obj.low.gain.value=-12*Math.max(0,1-2*f);
+        if(old.low)old.low.gain.value=-12*Math.min(1,2*f);
+        if(rate!==1)a.playbackRate=1+(rate-1)*Math.min(1,2*(1-f));
         old.audio.volume=volume*Math.cos(Math.PI*f/2);
         if(f>=1)cancelFade();
       },30);
@@ -289,8 +300,18 @@ async function loadAt(idx,fade=0,resumeAt=0){
       record();clock();
       const next=forward();
       if(!db.automix||a.paused||a.duration<8||loading||next<0||next===position||obj.tried)return;
-      const seconds=transition({...enrich(t),duration:a.duration},enrich(songs.get(queue[next]))).seconds;
-      if(a.duration-a.currentTime<=seconds){obj.tried=true;loadAt(next,seconds)}
+      const src={...enrich(t),duration:a.duration},dest=enrich(songs.get(queue[next]));
+      const seconds=alignedFade(transition(src,dest).seconds,a.duration,src,dest);
+      const left=a.duration-a.currentTime;
+      if(left<=seconds+.32&&seconds>0&&!outgoing){
+        obj.tried=true;
+        const launch=()=>{
+          if(active!==obj||a.paused||!db.automix||loading||next!==forward())return;
+          if(a.duration-a.currentTime>seconds+.1){obj.tried=false;return}
+          loadAt(next,seconds)
+        };
+        if(left>seconds)setTimeout(launch,(left-seconds)*1000);else launch()
+      }
     };
     a.onended=()=>{
       if(active!==obj||loading)return;
@@ -471,6 +492,15 @@ async function selftest(){
     receivedWords({file:mp3.file,text:'Wrong track',status:''});
     if($('plainWords').textContent!=='Essai <b> texte')throw Error('Stale lyrics');
     $('large').close();active=null;
+    if(!$('page').querySelector('[data-a="around"]'))throw Error('Studio 5 unavailable');
+    action5('curve0');if(studio.eq[0]!==6)throw Error('Bass preset');
+    action5('storeCurve');action5('curve2');action5('curve4');if(studio.eq[0]!==6)throw Error('Saved preset');
+    action5('tint2');
+    if((await callNative('checkVersion'))!=='ok')throw Error('Update bridge');
+    const k=await callNative('keySave',wav.file,'a'.repeat(96));
+    if(k!=='ok'||(await callNative('keyLoad',wav.file)).length!==96)throw Error('Index persistence');
+    if(!navigator.mediaDevices?.getUserMedia)throw Error('No microphone access API');
+    if(!decimate(decoded).length)throw Error('PCM conversion');
     const checkAudio=new Audio();checkAudio.muted=true;
     const check={audio:checkAudio};connectSound(check);applyBands();
     if(bands.length!==3||!check.node)throw Error('EQ');
@@ -490,13 +520,16 @@ window.chrome.webview.addEventListener('message',async event=>{
       rebuild();render();
     }else if(m.type==='isolationPassed'&&testing){
       send('closeLyra');go('library');send('test',{data:'PASS'});
+    }else if(m.type==='v5'){waitingForNative.get(m.ticket)?.(m);
+    }else if(m.type==='remote'){await fromPhone(JSON.parse(m.data));
+    }else if(m.type==='voice'){remoteVoice(m.value);
     }else if(m.type==='words'){
       receivedWords(m);
     }else if(m.type==='erasedWords'){
       storedWords={file:current()?.file,status:'Paroles téléchargées effacées.'};
       karaLine();notify('Paroles téléchargées effacées. Tes fichiers LRC sont conservés.');
     }else if(m.type==='sharing'){
-      shareCode=m.qr;if(tab==='studio'){render();if(shareCode&&shareCode!=='waiting')document.querySelector('.setting img')?.scrollIntoView({block:'center'})}
+      shareCode=m.qr;stateToPhone(true);if(tab==='studio'){render();if(shareCode&&shareCode!=='waiting')document.querySelector('.setting img')?.scrollIntoView({block:'center'})}
     }else if(m.type==='sharedLists'){
       db=JSON.parse(merge(JSON.stringify({db,audio:[],exports:[m.data]})));rebuild();persist();render();notify('Listes fusionnées. Relance le partage pour diffuser les changements.');
     }else if(m.type==='hints'){

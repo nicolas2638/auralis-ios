@@ -33,7 +33,7 @@ internal sealed partial class PlayerWindow
             return;
         }
         var detail=useModel?"\nLes appareils associés pourront aussi demander des suggestions au modèle Qwen sur ce PC.":"";
-        if(MessageBox.Show(this,"Les appareils qui scannent le QR pourront copier la musique de ce dossier et de ses sous-dossiers, tes playlists et tes favoris pendant une heure.\n\n"+folder+detail+"\n\nActiver le partage sur ce réseau privé ?","Auralis · Wi-Fi",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(MessageBox.Show(this,"Les appareils qui scannent le QR pourront copier la musique de ce dossier et de ses sous-dossiers, tes playlists et tes favoris, voir le titre local en cours et piloter le lecteur pendant une heure.\n\n"+folder+detail+"\n\nActiver le partage sur ce réseau privé ?","Auralis · Wi-Fi",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
         StopSharing();
         var exe=Path.Combine(Program.Home,"WiFi-"+Guid.NewGuid().ToString("N")+".exe");
         var data=Program.Bytes("AuralisShare.exe");
@@ -56,6 +56,8 @@ internal sealed partial class PlayerWindow
                 if(line==null||sharing!=proc||IsDisposed)break;
                 if(line.StartsWith("PAIR ") && line.Length<500000)
                     Tell(new{type="sharing",qr=line.Substring(5)});
+                if(line.StartsWith("CONTROL ")&&line.Length<4096)
+                    Tell(new{type="remote",data=Program.Utf8.GetString(Convert.FromBase64String(line.Substring(8)))});
                 if(line.StartsWith("IMPORT ")&&line.Length<24000000 && !inbox)
                 {
                     inbox=true;

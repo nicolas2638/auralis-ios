@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Auralis")]
 [assembly: AssemblyProduct("Auralis")]
-[assembly: AssemblyVersion("4.1.0.0")]
-[assembly: AssemblyFileVersion("4.1.0.0")]
+[assembly: AssemblyVersion("5.0.0.0")]
+[assembly: AssemblyFileVersion("5.0.0.0")]
 
 internal static class Program
 {
@@ -96,6 +96,8 @@ internal static class Program
 internal class MessageData
 {
     public string cmd { get; set; }
+    public string value { get; set; }
+    public int ticket { get; set; }
     public string data { get; set; }
     public bool ai {get;set;}
     public bool online {get;set;}
@@ -154,7 +156,7 @@ internal sealed partial class PlayerWindow : Form
 
     static void External(string url) { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
     static void BlockPopup(object sender, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; }
-    static void Restrict(CoreWebView2 core)
+    void Restrict(CoreWebView2 core,bool localPage=false)
     {
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -163,7 +165,14 @@ internal sealed partial class PlayerWindow : Form
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.NewWindowRequested += BlockPopup;
         core.DownloadStarting += (s,e) => e.Cancel = true;
-        core.PermissionRequested += (s,e) => e.State = CoreWebView2PermissionState.Deny;
+        core.PermissionRequested += (s,e) => {
+            e.State=CoreWebView2PermissionState.Deny;
+            e.SavesInProfile=false;
+            if(localPage && e.Uri==Site && e.PermissionKind==CoreWebView2PermissionKind.Microphone && !Program.Test){
+                if(MessageBox.Show(this,"Écouter 6 secondes pour reconnaître un morceau local ?","Auralis · Micro",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)
+                    e.State=CoreWebView2PermissionState.Allow;
+            }
+        };
     }
 
     async Task OpenUI()
@@ -173,7 +182,7 @@ internal sealed partial class PlayerWindow : Form
         await ui.EnsureCoreWebView2Async(local);
         ui.AllowExternalDrop = false;
         var core = ui.CoreWebView2;
-        Restrict(core);
+        Restrict(core,true);
         core.Settings.IsWebMessageEnabled = true;
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.IsPasswordAutosaveEnabled = false;
@@ -252,6 +261,11 @@ internal sealed partial class PlayerWindow : Form
                     if (m.data != null && m.data.Length < 24000000) Program.Save(statePath,m.data);
                     else Tell(new { type="notice", text="La bibliothèque est trop grande pour être enregistrée." });
                     break;
+                case "pcState": ShareState(m.data);break;
+                case "voice": await Voice(m.data);break;
+                case "openUpdates": External(Releases);break;
+                case "keyLoad": case "keySave": case "batchLyrics": case "readLyrics": case "checkVersion":
+                    await Extended(m);break;
                 case "words": await Lyrics(m);break;
                 case "cancelWords": words.Cancel();break;
                 case "forgetWords":

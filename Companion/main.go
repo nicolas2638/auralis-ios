@@ -31,7 +31,7 @@ import (
 )
 
 type Entry struct { ID int; Name string; Group string; Size int64; Hash string }
-type Index struct {exports map[string][]byte;root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool; embedded bool; send sync.Mutex}
+type Index struct {exports map[string][]byte;root *os.Root; paths []string; entries []Entry; token string; subnet *net.IPNet; ai bool; embedded bool; send sync.Mutex; remote Remote}
 // Only two explicit JSON exports beside the launcher are eligible. No filesystem paths from the phone.
 func readExports(dir string) map[string][]byte{
  exports:=make(map[string][]byte)
@@ -71,6 +71,7 @@ func (idx *Index)ServeHTTP(w http.ResponseWriter,r *http.Request){
  host,_,_:=net.SplitHostPort(r.RemoteAddr)
  if !idx.subnet.Contains(net.ParseIP(host)) || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+idx.token))!=1 {http.Error(w,"Acces refuse",403);return}
  w.Header().Set("Cache-Control","no-store")
+ if idx.embedded && r.URL.Path=="/control"{idx.control(w,r);return}
  if r.Method=="POST"&&r.URL.Path=="/share"&&idx.embedded{
   data,err:=io.ReadAll(http.MaxBytesReader(w,r.Body,16*1024*1024))
   var shape struct{Tracks []json.RawMessage; Playlists []json.RawMessage}
@@ -136,8 +137,8 @@ func run()error{
  token:=make([]byte,32);rand.Read(token)
  embedded:=len(os.Args)>3&&os.Args[3]=="--desktop"
  idx:=&Index{root:root,embedded:embedded,token:hex.EncodeToString(token),subnet:subnet,ai:len(os.Args)>2&&os.Args[2]=="--ollama",entries:[]Entry{}}
+ input:=bufio.NewReader(os.Stdin)
  if embedded{
-  input:=bufio.NewReader(os.Stdin)
   line,e:=input.ReadString('\n')
   if e!=nil{return e}
   raw,e:=base64.StdEncoding.DecodeString(strings.TrimSpace(line))
@@ -168,7 +169,12 @@ func run()error{
  fmt.Println("Appuie sur Entree pour fermer le partage.")
  }
  server:=http.Server{Handler:idx,ReadHeaderTimeout:6*time.Second,ReadTimeout:20*time.Second,WriteTimeout:5*time.Minute,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
- go func(){fmt.Scanln();server.Close()}()
+ go func(){
+  defer server.Close()
+  if !embedded {fmt.Scanln();return}
+  lines:=bufio.NewScanner(input)
+  for lines.Scan(){idx.remote.observe(lines.Text())}
+ }()
  if embedded{time.AfterFunc(time.Hour,func(){server.Close()})}
  if err=server.Serve(listener);err!=http.ErrServerClosed{return err}
  return nil

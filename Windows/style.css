@@ -121,3 +121,14 @@ dialog::backdrop{background:#060809af;backdrop-filter:blur(5px)}#fields{margin:2
 #driver [hidden]{display:none!important}
 #plainWords{max-height:34vh;overflow:auto;white-space:pre-wrap;line-height:1.75;font-weight:450;font-size:19px;color:#e0fff3;margin:18px auto 0}
 #lyricLine:empty,#afterLine:empty{display:none}
+
+.v5 .actions+.actions{margin-top:16px}
+#v5status{color:var(--mint);margin-top:10px;font-weight:600}
+.carNow{display:flex;align-items:center;text-align:left;gap:32px;justify-content:center}
+.carNow .artwork{flex:none;width:min(30vh,250px);height:min(30vh,250px);border-radius:24px;box-shadow:0 10px 24px #0005}
+.carNow .carName{line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.carNow p{font-size:19px;letter-spacing:0}
+.carNow button{font-size:18px;letter-spacing:0}
+#voiceStatus{font-size:14px;letter-spacing:0}
+@media(max-height:700px){#driver{padding:10px 0}.carNow .carName{font-size:30px}}
+
