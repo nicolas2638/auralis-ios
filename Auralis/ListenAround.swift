@@ -71,7 +71,7 @@ enum SoundIndex {
     private var speech:SFSpeechRecognitionTask?
     private var serial=0
     private var recognizer:SFSpeechRecognizer?
-    func cancel(){serial+=1;work?.cancel();speech?.cancel();speech=nil}
+    func cancel(){serial+=1;work?.cancel();speech?.cancel();speech=nil;busy=false}
     func listen(_ lib:Library,voice:Bool=false,language:String="fr-FR"){
         guard !busy else{return}
         serial+=1
@@ -162,6 +162,7 @@ enum SoundIndex {
 struct ListenAround:View{
     @EnvironmentObject var lib:Library
     @StateObject var mic=ShortCapture()
+    @Environment(\.scenePhase) private var phase
     @State var progress=""
     @State var task:Task<Void,Never>?
     var body:some View {
@@ -177,7 +178,7 @@ struct ListenAround:View{
                 Text(mic.note)
                 if let song=mic.found{SongRow(t:song,items:[song])}
             }header:{Text("2 · Identifier la musique")}footer:{Text("Compare le son ambiant aux fichiers analysés. La lecture se met en pause. L’extrait est supprimé après comparaison.")}
-        }.navigationTitle("Reconnaissance").onDisappear{task?.cancel();mic.cancel()}
+        }.navigationTitle("Reconnaissance").onChange(of:phase){newPhase in if newPhase == .background{mic.cancel()}}.onDisappear{task?.cancel();mic.cancel()}
     }
     func build(){
         let all=lib.available

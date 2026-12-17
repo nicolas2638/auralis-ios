@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import JavaScriptCore
 @testable import Auralis
 final class V5Tests:XCTestCase{
     func testRelay() throws{

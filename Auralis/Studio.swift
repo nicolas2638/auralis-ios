@@ -208,6 +208,7 @@ struct LargePlayer:View{
     @EnvironmentObject var p:Player
     @Environment(\.dismiss) var dismiss
     @StateObject private var mic=ShortCapture()
+    @Environment(\.scenePhase) var scenePhase
     @AppStorage("voice.language") var language="fr-FR"
     var body:some View{
         GeometryReader{frame in
@@ -232,6 +233,6 @@ struct LargePlayer:View{
             if !mic.busy{Text(mic.note.isEmpty ? "Lecture · Pause · Suivant · Précédent · Favori":mic.note).font(.footnote).foregroundStyle(.secondary)}
             Spacer(minLength:0)
           }.padding(.horizontal,20).padding(.vertical,8).frame(width:frame.size.width,height:frame.size.height)
-        }.background(ink.ignoresSafeArea()).onDisappear{mic.cancel()}
+        }.background(ink.ignoresSafeArea()).onChange(of:scenePhase){newPhase in if newPhase == .background{mic.cancel()}}.onDisappear{mic.cancel()}
     }
 }
