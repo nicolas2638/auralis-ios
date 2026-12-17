@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 32
     env:
-      HOMEBREW_NO_AUTO_UPDATE: '1'
+      NSUnbufferedIO: 'YES'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,9 +19,17 @@ jobs:
       - run: node Checks/verify.mjs
       - name: Générer le projet
         run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
+          set -euo pipefail
           xcodebuild -version
+          gen="$RUNNER_TEMP/auralis-tools"
+          mkdir -p "$gen"
+          curl -LfsS --max-time 100 --retry 2 -o "$gen/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $gen/xcodegen.zip" | shasum -a 256 -c -
+          unzip -qo "$gen/xcodegen.zip" -d "$gen"
+          bin=$(find "$gen" -type f -name xcodegen -print -quit)
+          test -n "$bin"
+          chmod +x "$bin"
+          "$bin" generate
       - name: Préparer le simulateur
         run: |
           ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; items=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")]; print(next((d for d in items if d["name"]=="iPhone 16 Pro"),items[0])["udid"] if items else "")')
