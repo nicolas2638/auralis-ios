@@ -65,6 +65,7 @@ jobs:
           adb install -r Auralis-4.1.0-Android.apk
           adb shell am start -W -n be.auralis.paroles/be.auralis.music.Home
           python3 DeviceCheck/launch.py || { adb logcat -d -t 1600 | grep -Ei 'AndroidRuntime|chromium.*CONSOLE|FATAL EXCEPTION' | tail -25; exit 1; }
+          bash DeviceCheck/lyrics.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
