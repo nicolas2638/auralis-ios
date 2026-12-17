@@ -2,7 +2,7 @@ name: Auralis • iPhone et Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ios-lyra]
 permissions:
   contents: read
 jobs:
@@ -21,27 +21,32 @@ jobs:
           which xcodegen || brew install xcodegen
           xcodegen generate
           xcodebuild -version
+      - name: Préparer le simulateur
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; items=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")]; print(next((d for d in items if d["name"]=="iPhone 16 Pro"),items[0])["udid"])')
+          echo "AURALIS_SIM=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID" || true
       - name: Compiler Auralis
         run: |
           xcodebuild -quiet -project Auralis.xcodeproj -scheme Auralis -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Auralis.app Payload/
           for item in Catalog.json Automix.txt Mixes.txt Library.txt Assets.car; do test -s Payload/Auralis.app/$item; done
-          zip -qr Auralis-3.0.0-unsigned.ipa Payload
-          unzip -t Auralis-3.0.0-unsigned.ipa
+          zip -qr Auralis-3.1.0-unsigned.ipa Payload
+          unzip -t Auralis-3.1.0-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Auralis-iOS
-          path: Auralis-3.0.0-unsigned.ipa
+          path: Auralis-3.1.0-unsigned.ipa
           retention-days: 7
       - name: Tester sur simulateur iPhone
         run: |
-          ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; items=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")]; print(next((d for d in items if d["name"]=="iPhone 16 Pro"),items[0])["udid"])')
-          xcrun simctl boot "$ID" || true
+          ID="$AURALIS_SIM"
           xcrun simctl list devices | grep "$ID"
           set -o pipefail
           xcodebuild -project Auralis.xcodeproj -scheme Auralis -sdk iphonesimulator -destination "id=$ID" -derivedDataPath TestBuild -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | grep -E 'error:|failed|Test Case|TEST |Executed|Testing started'
   windows:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:

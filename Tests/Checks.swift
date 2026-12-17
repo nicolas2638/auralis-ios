@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import WebKit
 @testable import Auralis
 
 final class Checks:XCTestCase {
@@ -36,11 +37,66 @@ final class Checks:XCTestCase {
         XCTAssertTrue(lib.player.playing)
         lib.player.seek(1.5)
         XCTAssertEqual(lib.player.elapsed,1.5,accuracy:0.05)
+        let lyra=LyraSession()
+        lyra.attach(lib.player)
+        lyra.updateFocus(isPlaying:false)
+        XCTAssertTrue(lib.player.playing)
+        lyra.updateFocus(isPlaying:true)
+        XCTAssertTrue(lyra.ownsAudio)
+        XCTAssertTrue(lib.player.hasWebAudio)
+        XCTAssertFalse(lib.player.playing)
+        XCTAssertEqual(lib.player.current?.id,song.id)
+        lib.player.resume()
+        XCTAssertTrue(lib.player.playing)
+        XCTAssertFalse(lib.player.hasWebAudio)
+        XCTAssertFalse(lyra.ownsAudio)
         lib.player.pause()
         XCTAssertFalse(lib.player.playing)
         let restored=try JSONDecoder().decode(CollectionDB.self,from:Data(contentsOf:lib.database))
         XCTAssertEqual(restored.tracks.filter{$0.id==song.id}.count,1)
     }
+    @MainActor func testLyraPlayerIsLazyAndPersistent()throws{
+        let session=LyraSession()
+        session.select(1)
+        XCTAssertNil(session.webView)
+        session.prepareBrowser() // Exercise navigation without a remote site in CI.
+        let first=try XCTUnwrap(session.webView)
+        XCTAssertNil(first.url)
+        XCTAssertTrue(first.configuration.allowsInlineMediaPlayback)
+        session.select(4)
+        session.select(0)
+        session.select(4)
+        XCTAssertTrue(session.webView === first)
+        XCTAssertEqual(session.tab,4)
+        session.changeZoom()
+        XCTAssertEqual(first.pageZoom,0.72,accuracy:0.01)
+        session.close()
+        XCTAssertNil(session.webView)
+        XCTAssertEqual(session.tab,0)
+        XCTAssertFalse(session.playing)
+        XCTAssertFalse(session.ownsAudio)
+    }
+
+    @MainActor func testLyraNavigation()throws{
+        XCTAssertTrue(LyraSession.allowed(LyraSession.home))
+        XCTAssertTrue(LyraSession.allowed(try XCTUnwrap(URL(string:"https://listen.lyramusic.app/auth?showGuest=true&screen=Main"))))
+        for link in ["lyra://play","http://listen.lyramusic.app/", "https://listen.lyramusic.app.example.com", "https://listen.lyramusic.app:9999", "https://evil@listen.lyramusic.app/","file:///tmp/x"]{
+            XCTAssertFalse(LyraSession.allowed(try XCTUnwrap(URL(string:link))))
+        }
+    }
+
+    @MainActor func testLyraImportsOffline()throws{
+        let lib=Library()
+        let raw=#"{"playlists":[{"id":"al","name":"Été","entries":[{"title":"Titolo","artist":"Piano"},{"title":"Encore","artist":"Trio"}]},{"id":"bl","name":"Bal","entries":[{"title":"Titolo","artist":"Piano"}]}]}"#
+        let sample=Song(id:"lyra-fixture-local",title:"Titolo",artist:"Piano",file:"fixture-local.wav")
+        try lib.merge([sample],[raw])
+        let results=lib.lyraSongs(matching:"PiAnO")
+        XCTAssertEqual(results.map{$0.id},[sample.id])
+        XCTAssertTrue(results.first?.playable==true)
+        XCTAssertFalse(lib.lyraSongs(matching:"Trio").first?.playable ?? true)
+        XCTAssertTrue(lib.lyraSongs(matching:"unmatched-search").isEmpty)
+    }
+
     func testOnlyPrivateQR()throws{
         let hex=String(repeating:"0",count:64)
         let query=":9900&pin="+hex+"&token="+hex

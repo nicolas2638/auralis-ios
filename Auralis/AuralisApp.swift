@@ -14,15 +14,26 @@ let ink=Color(red:0.05,green:0.05,blue:0.065)
 }
 struct RootView:View {
     @EnvironmentObject var lib:Library
-    @State var tab=0
+    @StateObject private var lyra=LyraSession()
+    @Environment(\.scenePhase) private var phase
     var body:some View {
         VStack(spacing:0){
-            Group{
-                switch tab {
-                case 1:Playlists()
-                case 2:ForYou()
-                case 3:Explore()
-                default:Home()
+            ZStack{
+                // Retain a single player while navigating, including its browsing history.
+                if lyra.webView != nil {
+                    LyraPanel()
+                        .allowsHitTesting(lyra.tab==4)
+                        .accessibilityHidden(lyra.tab != 4)
+                }
+                if lyra.tab != 4 {
+                    Group{
+                        switch lyra.tab {
+                        case 1:Playlists()
+                        case 2:ForYou()
+                        case 3:Explore()
+                        default:Home()
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity).background(ink)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             if lib.busy{
@@ -30,23 +41,40 @@ struct RootView:View {
                     Button("Arrêter"){lib.stop=true}.font(.footnote)
                 }.padding(10)
             }
-            MiniPlayer()
+            if lyra.ownsAudio {
+                if lyra.tab != 4 || lyra.imports { LyraBar() }
+            } else if lyra.tab != 4 || lyra.imports {
+                MiniPlayer()
+            }
             Divider()
             HStack(spacing:0){
-                tabButton(0,"Bibliothèque","music.note.house.fill")
+                tabButton(0,"Mes titres","music.note.house.fill")
                 tabButton(1,"Playlists","music.note.list")
                 tabButton(2,"Pour toi","sparkles")
                 tabButton(3,"Explorer","magnifyingglass")
+                tabButton(4,"Lyra",lyra.playing ? "waveform":"waveform.circle")
             }.padding(.top,7).padding(.bottom,5)
         }.background(ink.ignoresSafeArea())
+        .environmentObject(lyra)
+        .onAppear{lyra.attach(lib.player)}
+        .onChange(of:phase){newPhase in
+            if newPhase != .background {lyra.refreshPlayback()}
+        }
+        .task(id:lyra.webView != nil && phase == .active) {
+            guard phase == .active,lyra.webView != nil else{return}
+            while !Task.isCancelled {
+                lyra.refreshPlayback()
+                do{try await Task.sleep(nanoseconds:lyra.tab==4 ? 400_000_000:900_000_000)}catch{return}
+            }
+        }
         .alert("Auralis",isPresented:Binding(get:{lib.notice != nil},set:{if !$0{lib.notice=nil}})){
             Button("OK"){lib.notice=nil}
         }message:{Text(lib.notice ?? "")}
     }
     func tabButton(_ i:Int,_ name:String,_ symbol:String)->some View {
-        Button{tab=i}label:{
-            VStack(spacing:4){Image(systemName:symbol).font(.title3);Text(name).font(.caption2.weight(.medium))}
-                .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle()).foregroundStyle(tab==i ? mint:Color.gray)
+        Button{lyra.select(i)}label:{
+            VStack(spacing:4){Image(systemName:symbol).font(.title3);Text(name).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.82)}
+                .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle()).foregroundStyle(lyra.tab==i ? mint:Color.gray)
         }
     }
 }
@@ -144,8 +172,8 @@ struct Preferences:View{
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
-            Section{Text("Auralis 3.0 · iPhone").font(.headline)
-                Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Les services en ligne reçoivent uniquement les recherches que tu lances.").font(.footnote)
+            Section{Text("Auralis 3.1 · iPhone").font(.headline)
+                Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Lyra se connecte à son site quand tu ouvres son onglet. Tes listes locales restent sur cet iPhone.").font(.footnote)
             }
         }.navigationTitle("Réglages")
     }
@@ -197,6 +225,7 @@ struct SongRows:View{
     }
 }
 struct SongRow:View{
+    @EnvironmentObject var lyra:LyraSession
     @EnvironmentObject var lib:Library
     @Environment(\.openURL) var open
     var t:Song
@@ -229,6 +258,9 @@ struct SongRow:View{
                 Menu("Ajouter à une playlist"){
                     Button("Nouvelle playlist"){name="";creating=true}
                     ForEach(lib.db.playlists){p in Button(p.name){lib.attach(t,to:p)}}
+                }
+                if !t.title.isEmpty {
+                    Button("Copier le titre et afficher Lyra"){lyra.copyForSearch(t)}
                 }
                 if t.download != nil {Button("Garder hors ligne"){lib.download(t)}.disabled(lib.busy)}
                 if let license=t.licenseLink,let url=URL(string:license){Link("Licence · "+t.album,destination:url)}

@@ -26,31 +26,64 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     private var fade=0.0
     private let session=AVAudioSession.sharedInstance()
     private var artwork:MPMediaItemArtwork?
+    // Only the active audio source should own the lock-screen transport controls.
+    var onNativeStart:(()->Void)?
+    private var commands:[(MPRemoteCommand,Any)]=[]
+    private(set) var hasWebAudio=false
     override init(){
         super.init()
         if let url=Bundle.main.url(forResource:"Automix",withExtension:"txt"),let code=try? String(contentsOf:url,encoding:.utf8){
             js.evaluateScript(code);plan=js.evaluateScript("AuralisAutomix.plan")
         }
         try? session.setCategory(.playback,mode:.default)
+        installControls()
+        let nc=NotificationCenter.default
+        nc.addObserver(self,selector:#selector(interrupt),name:AVAudioSession.interruptionNotification,object:session)
+        nc.addObserver(self,selector:#selector(route),name:AVAudioSession.routeChangeNotification,object:session)
+        nc.addObserver(self,selector:#selector(finished),name:.AVPlayerItemDidPlayToEndTime,object:nil)
+        nc.addObserver(self,selector:#selector(failed),name:.AVPlayerItemFailedToPlayToEndTime,object:nil)
+    }
+    private func installControls(){
+        guard commands.isEmpty else{return}
         let center=MPRemoteCommandCenter.shared()
         func bind(_ command:MPRemoteCommand,_ action:@escaping(Player)->Void){
-            command.addTarget{[weak self] _ in DispatchQueue.main.async{if let self{action(self)}};return .success}
+            let handle=command.addTarget{[weak self] _ in
+                DispatchQueue.main.async{if let self,!self.hasWebAudio{action(self)}}
+                return .success
+            }
+            commands.append((command,handle))
         }
         bind(center.playCommand){$0.resume()}
         bind(center.pauseCommand){$0.pause()}
         bind(center.togglePlayPauseCommand){$0.toggle()}
         bind(center.nextTrackCommand){$0.next()}
         bind(center.previousTrackCommand){$0.previous()}
-        center.changePlaybackPositionCommand.addTarget{[weak self] event in
+        let seekHandle=center.changePlaybackPositionCommand.addTarget{[weak self] event in
             guard let e=event as? MPChangePlaybackPositionCommandEvent else{return .commandFailed}
-            DispatchQueue.main.async{self?.seek(e.positionTime)}
+            DispatchQueue.main.async{if let self,!self.hasWebAudio{self.seek(e.positionTime)}}
             return .success
         }
-        let nc=NotificationCenter.default
-        nc.addObserver(self,selector:#selector(interrupt),name:AVAudioSession.interruptionNotification,object:session)
-        nc.addObserver(self,selector:#selector(route),name:AVAudioSession.routeChangeNotification,object:session)
-        nc.addObserver(self,selector:#selector(finished),name:.AVPlayerItemDidPlayToEndTime,object:nil)
-        nc.addObserver(self,selector:#selector(failed),name:.AVPlayerItemFailedToPlayToEndTime,object:nil)
+        commands.append((center.changePlaybackPositionCommand,seekHandle))
+    }
+    func yieldToWeb(){
+        guard !hasWebAudio else{return}
+        hasWebAudio=true
+        resumeAfterCall=false
+        if playing {pause()}
+        for (command,token) in commands {command.removeTarget(token)}
+        commands.removeAll()
+        if current != nil {MPNowPlayingInfoCenter.default().nowPlayingInfo=nil}
+    }
+    func releaseWeb(){
+        guard hasWebAudio else{return}
+        hasWebAudio=false
+        installControls()
+        info()
+    }
+    deinit{
+        for (command,token) in commands {command.removeTarget(token)}
+        tick?.invalidate()
+        NotificationCenter.default.removeObserver(self)
     }
     @objc func interrupt(_ event:Notification) {
         let type=event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
@@ -66,7 +99,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
         }
     }
     @objc func finished(_ e:Notification){
-        DispatchQueue.main.async{if let item=e.object as? AVPlayerItem,item === self.network?.currentItem{self.next(auto:true)}}
+        DispatchQueue.main.async{if self.playing,!self.hasWebAudio,let item=e.object as? AVPlayerItem,item === self.network?.currentItem{self.next(auto:true)}}
     }
     @objc func failed(_ e:Notification){
         DispatchQueue.main.async{if let item=e.object as? AVPlayerItem,item === self.network?.currentItem{self.pause();self.issue="Le service ne peut pas lire ce titre."}}
@@ -124,6 +157,8 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     func toggle(){if playing{pause()}else{resume()}}
     func resume(){
         guard current != nil else{return}
+        onNativeStart?()
+        releaseWeb()
         do{try session.setActive(true)}catch{issue=error.localizedDescription;return}
         if let audio {playing=audio.play()}
         else if let network {network.play();playing=true}
@@ -155,7 +190,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
     func audioPlayerDidFinishPlaying(_ player:AVAudioPlayer,successfully flag:Bool){
         DispatchQueue.main.async{
             if player === self.tail {self.tail=nil}
-            if player === self.audio && self.playing{self.next(auto:true)}
+            if player === self.audio && self.playing && !self.hasWebAudio{self.next(auto:true)}
         }
     }
     func updateClock(){
@@ -184,7 +219,7 @@ final class Player:NSObject,ObservableObject,AVAudioPlayerDelegate {
         }
     }
     func info(){
-        guard let song=current else{return}
+        guard !hasWebAudio,let song=current else{return}
         var props:[String:Any]=[MPMediaItemPropertyTitle:song.display,MPMediaItemPropertyArtist:song.artist,MPMediaItemPropertyAlbumTitle:song.album,MPMediaItemPropertyPlaybackDuration:duration,MPNowPlayingInfoPropertyElapsedPlaybackTime:elapsed,MPNowPlayingInfoPropertyPlaybackRate:playing ? 1:0]
         if let artwork{props[MPMediaItemPropertyArtwork]=artwork}
         MPNowPlayingInfoCenter.default().nowPlayingInfo=props

@@ -14,8 +14,8 @@ targets:
       path: Auralis/Info.plist
       properties:
         CFBundleDisplayName: Auralis
-        CFBundleShortVersionString: '3.0.0'
-        CFBundleVersion: '300'
+        CFBundleShortVersionString: '3.1.0'
+        CFBundleVersion: '310'
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
@@ -24,7 +24,7 @@ targets:
         NSLocalNetworkUsageDescription: Copie les titres depuis ton PC et accède à son assistant local si tu le souhaites.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: be.auralis.music
