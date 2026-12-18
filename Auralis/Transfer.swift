@@ -77,6 +77,25 @@ final class Computer:NSObject,URLSessionDelegate,URLSessionTaskDelegate,@uncheck
     }
     func close(){client.invalidateAndCancel()}
 }
+extension Computer {
+    func control(_ body:PCPlayback?=nil)async throws->PCPlayback{
+        var q=request("control")
+        q.timeoutInterval=8
+        if let body{
+            q.httpMethod="POST"
+            q.httpBody=try JSONEncoder().encode(body)
+            q.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            let (_,r)=try await client.data(for:q)
+            try verify(r)
+            try await Task.sleep(nanoseconds:450000000)
+            return try await control()
+        }
+        let (data,r)=try await client.data(for:q)
+        try verify(r)
+        guard data.count<8192 else{throw Message("Réponse du PC trop longue.")}
+        return try JSONDecoder().decode(PCPlayback.self,from:data)
+    }
+}
 extension Library{
     func connect(_ code:String){
         guard !busy else{return}

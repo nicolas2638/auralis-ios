@@ -134,25 +134,6 @@ struct PCPlayback:Codable {
     var id="",title="",artist="",position=0.0,playing=false
     var cmd:String?
 }
-extension Computer {
-    func control(_ body:PCPlayback?=nil)async throws->PCPlayback{
-        var q=request("control")
-        q.timeoutInterval=8
-        if let body{
-            q.httpMethod="POST"
-            q.httpBody=try JSONEncoder().encode(body)
-            q.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            let (_,r)=try await client.data(for:q)
-            try verify(r)
-            try await Task.sleep(nanoseconds:450000000)
-            return try await control()
-        }
-        let (data,r)=try await client.data(for:q)
-        try verify(r)
-        guard data.count<8192 else{throw Message("Réponse du PC trop longue.")}
-        return try JSONDecoder().decode(PCPlayback.self,from:data)
-    }
-}
 struct RemoteSection:View{
     let pc:Computer
     @EnvironmentObject var lib:Library
@@ -174,7 +155,7 @@ struct RemoteSection:View{
             Button("Continuer sur le PC"){run("handoff")}.disabled(busy || p.current?.file==nil)
             Button("Actualiser"){run("read")}.disabled(busy)
             if !status.isEmpty{Text(status).font(.footnote)}
-        }.task(id:pc.host){run("read")}
+        }.task(id:ObjectIdentifier(pc)){run("read")}
     }
     func run(_ cmd:String){
         guard !busy else{return}
