@@ -42,7 +42,7 @@ $img.Dispose()
 $all.Dispose()
 $speech=Get-ChildItem "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319", "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\System.Speech" -Filter System.Speech.dll -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 if (!$speech) {throw 'System.Speech .NET Framework assembly missing'}
-$out='Auralis-5.0.0-Windows.exe'
+$out='Auralis-Test-Windows.exe'
 $flags=@('/nologo','/target:winexe','/platform:x64','/optimize+','/deterministic+','/langversion:latest','/utf8output','/codepage:65001',
     '/win32icon:Auralis.ico','/win32manifest:Windows/app.manifest','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Core.dll',
     "/r:$core","/r:$forms","/resource:$core,Microsoft.Web.WebView2.Core.dll","/resource:$forms,Microsoft.Web.WebView2.WinForms.dll",

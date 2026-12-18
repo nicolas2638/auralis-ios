@@ -49,7 +49,7 @@ internal static class Program
         Test = args.Contains("--self-test");
         Output = AppDomain.CurrentDomain.BaseDirectory;
         Home = Test ? Path.Combine(Path.GetTempPath(), "Auralis-" + Guid.NewGuid().ToString("N"))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AuralisDesktop");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AuralisDesktopTest");
         Result = Test ? 1 : 0;
         AppDomain.CurrentDomain.AssemblyResolve += (sender, e) => {
             var n = new AssemblyName(e.Name).Name;
@@ -58,7 +58,7 @@ internal static class Program
             return null;
         };
         bool first;
-        using (var guard = new Mutex(true, Test ? null : @"Local\Auralis-Desktop-v3", out first))
+        using (var guard = new Mutex(true, Test ? null : @"Local\Auralis-Desktop-Test-v1", out first))
         {
             if (!first) { MessageBox.Show("Auralis est déjà ouvert. Retrouve sa fenêtre dans la barre des tâches.", "Auralis"); return 0; }
             try
@@ -129,7 +129,7 @@ internal sealed partial class PlayerWindow : Form
     public PlayerWindow()
     {
         words=new OfflineLyrics((file,text,status)=>Tell(new{type="words",file,text,status}));
-        Text = "Auralis";
+        Text = "Auralis Test";
         BackColor = Color.FromArgb(14,17,22);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
@@ -153,6 +153,54 @@ internal sealed partial class PlayerWindow : Form
         FormClosing += (s,e) => {words.Cancel();if(sharing!=null)StopSharing();};
         Resize += (s,e) => LayoutLyra();
     }
+
+    Form nativeMini;
+    void OpenNativeMini()
+    {
+        if (nativeMini!=null && !nativeMini.IsDisposed) { nativeMini.Activate(); return; }
+        var mini=new Form { Text="Auralis · Mini-lecteur", TopMost=true, ShowInTaskbar=false,
+            FormBorderStyle=FormBorderStyle.FixedToolWindow, StartPosition=FormStartPosition.CenterScreen,
+            ClientSize=new Size(340,100), BackColor=Color.FromArgb(22,28,37), ForeColor=Color.White };
+        var label=new Label { Text="Aucun titre local", Location=new Point(12,10), Size=new Size(316,28),
+            AutoEllipsis=true, ForeColor=Color.White };
+        var buttons=new Button[3];
+        var names=new[]{"Précédent","Lecture","Suivant"};
+        var commands=new[]{"prev","toggle","next"};
+        for (int i=0;i<3;i++) {
+            var cmd=commands[i];
+            var b=new Button { Text=names[i], Location=new Point(12+i*106,40), Size=new Size(100,28),
+                Enabled=false, ForeColor=Color.Black, BackColor=Color.FromArgb(131,243,206) };
+            b.Click+=async (sender,ev)=>{
+                if (IsDisposed || ui.CoreWebView2==null || ui.Source==null || ui.Source.AbsoluteUri!=Site) return;
+                try { await ui.CoreWebView2.ExecuteScriptAsync("window.auralisMiniCommand?.("+json.Serialize(cmd)+")"); }
+                catch (InvalidOperationException) {}
+            };
+            buttons[i]=b;mini.Controls.Add(b);
+        }
+        var pin=new CheckBox { Text="Toujours au-dessus", ForeColor=Color.White, Checked=true,
+            Location=new Point(12,72), AutoSize=true };
+        pin.CheckedChanged+=(sender,ev)=>mini.TopMost=pin.Checked;
+        mini.Controls.Add(label);mini.Controls.Add(pin);
+        var poll=new System.Windows.Forms.Timer { Interval=850 };
+        bool reading=false;
+        poll.Tick+=async (sender,ev)=>{
+            if (reading || mini.IsDisposed || IsDisposed || ui.CoreWebView2==null || ui.Source==null || ui.Source.AbsoluteUri!=Site) return;
+            reading=true;
+            try {
+                var raw=await ui.CoreWebView2.ExecuteScriptAsync("window.auralisMiniState?.()");
+                if (mini.IsDisposed || String.IsNullOrEmpty(raw) || raw=="null") return;
+                var state=json.Deserialize<MiniState>(raw);
+                label.Text=state.title;foreach(var b in buttons)b.Enabled=state.live;
+                buttons[1].Text=state.playing?"Pause":"Lecture";
+            } catch (InvalidOperationException) {}
+            finally { reading=false; }
+        };
+        FormClosedEventHandler closeWithMain=(sender,ev)=>{if(!mini.IsDisposed)mini.Close();};
+        FormClosed+=closeWithMain;
+        mini.FormClosed+=(sender,ev)=>{poll.Stop();poll.Dispose();FormClosed-=closeWithMain;nativeMini=null;};
+        nativeMini=mini;mini.Show();poll.Start();
+    }
+    public sealed class MiniState { public string title {get;set;} public bool live {get;set;} public bool playing {get;set;} }
 
     static void External(string url) { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
     static void BlockPopup(object sender, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; }
@@ -261,6 +309,7 @@ internal sealed partial class PlayerWindow : Form
                     if (m.data != null && m.data.Length < 24000000) Program.Save(statePath,m.data);
                     else Tell(new { type="notice", text="La bibliothèque est trop grande pour être enregistrée." });
                     break;
+                case "mini": OpenNativeMini();break;
                 case "pcState": ShareState(m.data);break;
                 case "voice": await Voice(m.data);break;
                 case "openUpdates": External(Releases);break;
@@ -303,6 +352,11 @@ internal sealed partial class PlayerWindow : Form
                             await ui.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
                         if (m.data == "PASS" && File.Exists(statePath))
                         {
+                            OpenNativeMini();
+                            if (nativeMini==null || !nativeMini.Visible || !nativeMini.TopMost)
+                                throw new InvalidOperationException("Mini-player did not open topmost.");
+                            nativeMini.Close();
+                            Program.Log("Native topmost mini-player opened and closed.");
                             Program.Log("WAV and MP3 decoded. ID3, collections, data export and profile checks passed.");
                             Program.Result=0;
                         }

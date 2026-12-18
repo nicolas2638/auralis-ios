@@ -88,7 +88,30 @@ function exportLists(){
   return JSON.stringify({auralisVersion:3,tracks,playlists:db.playlists,automix:db.automix},null,2);
 }
 /*STUDIO*/
-const labels={studio:'Studio',library:'Bibliothèque',fav:'Favoris',mix:'Pour toi',lists:'Mes playlists',lyra:'Lyra',manage:'Réglages'};
+
+const catalogPreviewRows=[["Around the World","Daft Punk","Spotify"],["One More Time","Daft Punk","Lyra"],["Harder, Better, Faster, Stronger","Daft Punk","Spotify"],["Instant Crush","Daft Punk","Lyra"],["Midnight City","M83","Spotify"],["Intro","The xx","Lyra"]];
+const catalogPreviewFold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+function catalogPreviewMarkup(){
+ return '<section aria-label="Recherche en ligne de démonstration"><h2>Rechercher un morceau</h2><p>Démo : exemples, pas de requête à Spotify ou Lyra.</p><form id="catalog-preview-form"><input id="catalog-preview-q" type="search" maxlength="120" placeholder="Titre ou artiste" aria-label="Titre ou artiste" required> <button type="submit" class="primary">Rechercher</button></form><p id="catalog-preview-status" role="status">Essaie Daft Punk.</p><ul id="catalog-preview-results"></ul></section>';
+}
+function attachCatalogPreview(){
+ const form=document.getElementById('catalog-preview-form');
+ if(!form)return;
+ form.addEventListener('submit',e=>{
+  e.preventDefault();
+  const terms=catalogPreviewFold(document.getElementById('catalog-preview-q').value).split(/\s+/).filter(Boolean);
+  if(!terms.length)return;
+  const rows=catalogPreviewRows.filter(([t,a])=>terms.every(x=>catalogPreviewFold(t+' '+a).includes(x)));
+  const results=document.getElementById('catalog-preview-results');
+  results.replaceChildren();
+  for(const [t,a,source] of rows){
+   const el=document.createElement('li');el.textContent=t+' · '+a+' · '+source+' (exemple)';results.append(el);
+  }
+  document.getElementById('catalog-preview-status').textContent=rows.length?rows.length+' résultat(s) de démo':'Aucun résultat dans les exemples.';
+ });
+}
+
+const labels={catalogPreview:'Recherche en ligne · Démo',studio:'Studio',library:'Bibliothèque',fav:'Favoris',mix:'Pour toi',lists:'Mes playlists',lyra:'Lyra',manage:'Réglages'};
 const openFolder=()=>btn('folder','folder','Choisir un dossier','primary');
 const importBtn=()=>btn('import','up','Importer un fichier');
 const find=q=>{const tokens=normalizeText(q).split(' ').filter(Boolean);return t=>{const k=normalizeText([t.title,t.artist,t.album,t.group,t.genre].join(' '));return tokens.every(w=>k.includes(w))}};
@@ -161,10 +184,11 @@ function render(){
   const scroll=$('page').scrollTop;
   sidebar();view=[];
   $('bread').textContent=labels[tab];$('bread').style.cssText='';
-  $('web').hidden=tab!=='lyra';$('page').hidden=tab==='lyra';$('webtools').hidden=tab!=='lyra';$('searchbar').hidden=tab==='lyra';
+  $('web').hidden=tab!=='lyra';$('page').hidden=tab==='lyra';$('webtools').hidden=tab!=='lyra';$('searchbar').hidden=tab==='lyra'||tab==='catalogPreview';
   if(tab==='lyra')return;
   let html='';
-  if(filter){
+  if(tab==='catalogPreview'){html=catalogPreviewMarkup();}
+  else if(filter){
     const found=library.filter(find(filter));
     html=bar('Résultats · '+count(found.length),actions(found))+table(found);
   } else if(selected)html=details(selected);
@@ -176,6 +200,7 @@ function render(){
   else if(tab==='mix')html=suggestions();
   else if(tab==='manage')html=settings();else if(tab==='studio')html=studioTab();
   $('page').innerHTML=html;$('page').scrollTop=scroll;
+  if(tab==='catalogPreview')attachCatalogPreview();
   $('ask')?.addEventListener('submit',e=>{e.preventDefault();makeMix($('query').value)});
 }
 function makeMix(q,hints=''){
@@ -340,6 +365,9 @@ function start(tracks,index=0,random=false){
   else if(shuffle)queue=[id,...shuffled(queue.filter(t=>t!==id))];
   loadAt(random?0:queue.indexOf(id));
 }
+window.auralisMiniState=()=>({title:!online?(current()?.title||'Aucun titre local'):'Lecture en ligne · commandes locales désactivées',live:!online&&!!active,playing:!online&&!!active&&!active.audio.paused});
+window.auralisMiniCommand=cmd=>{if(online||!active)return;if(cmd==='prev')prev();else if(cmd==='toggle')toggle();else if(cmd==='next')next();};
+$('native-mini-toggle').onclick=()=>send('mini');
 function toggle(){
   if(online){go('lyra');return}
   if(!active){start(view.length?view:library);return}
@@ -519,7 +547,11 @@ window.chrome.webview.addEventListener('message',async event=>{
       }
       rebuild();render();
     }else if(m.type==='isolationPassed'&&testing){
-      send('closeLyra');go('library');send('test',{data:'PASS'});
+      send('closeLyra');go('catalogPreview');
+      $('catalog-preview-q').value='Daft Punk';
+      $('catalog-preview-form').dispatchEvent(new Event('submit',{cancelable:true}));
+      if($('catalog-preview-results').children.length!==4)throw new Error('Catalog preview did not return the expected demo results');
+      go('library');send('test',{data:'PASS'});
     }else if(m.type==='v5'){waitingForNative.get(m.ticket)?.(m);
     }else if(m.type==='remote'){await fromPhone(JSON.parse(m.data));
     }else if(m.type==='voice'){remoteVoice(m.value);

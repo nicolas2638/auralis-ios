@@ -1,9 +1,8 @@
-name: Auralis 5 Android
+name: Auralis Test · Android
 on:
   push:
-    branches: [auralis-5]
+    branches: [auralis-test-recherche]
     paths: ['Android/**', 'Auralis/*.txt', 'Checks/**', '.github/workflows/studio-android.yml']
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -17,6 +16,6 @@ jobs:
       - run: bash Android/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Auralis-Android
-          path: Auralis-5.0.0-Android.apk
+          name: Auralis-Test-Android
+          path: Auralis-Test-Android.apk
           retention-days: 14

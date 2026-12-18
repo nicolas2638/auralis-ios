@@ -36,6 +36,29 @@ function go(p,l=null){page=p;list=l;limit=80;term='';scrollTo(0,0);draw()}
 function collection(p,cmd){return '<div class="track"><button onclick="'+cmd+'"><b>'+esc(p.name)+'</b><small>'+esc(p.kind)+' · '+p.trackIds.length+' titres</small></button><span>›</span></div>'}
 function lyraRun(){let q=$('lyraText').value.trim();if(q)Device.searchLyra(q)}
 function lyraInfo(msg,remote){$('lyraStatus').textContent=msg;$('lyraRemote').hidden=!remote}
+
+const catalogPreviewRows=[["Around the World","Daft Punk","Spotify"],["One More Time","Daft Punk","Lyra"],["Harder, Better, Faster, Stronger","Daft Punk","Spotify"],["Instant Crush","Daft Punk","Lyra"],["Midnight City","M83","Spotify"],["Intro","The xx","Lyra"]];
+const catalogPreviewFold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+function catalogPreviewMarkup(){
+ return '<section aria-label="Recherche en ligne de démonstration"><h2>Rechercher un morceau</h2><p>Démo : exemples, pas de requête à Spotify ou Lyra.</p><form id="catalog-preview-form"><input id="catalog-preview-q" type="search" maxlength="120" placeholder="Titre ou artiste" aria-label="Titre ou artiste" required> <button type="submit" class="primary">Rechercher</button></form><p id="catalog-preview-status" role="status">Essaie Daft Punk.</p><ul id="catalog-preview-results"></ul></section>';
+}
+function attachCatalogPreview(){
+ const form=document.getElementById('catalog-preview-form');
+ if(!form)return;
+ form.addEventListener('submit',e=>{
+  e.preventDefault();
+  const terms=catalogPreviewFold(document.getElementById('catalog-preview-q').value).split(/\s+/).filter(Boolean);
+  if(!terms.length)return;
+  const rows=catalogPreviewRows.filter(([t,a])=>terms.every(x=>catalogPreviewFold(t+' '+a).includes(x)));
+  const results=document.getElementById('catalog-preview-results');
+  results.replaceChildren();
+  for(const [t,a,source] of rows){
+   const el=document.createElement('li');el.textContent=t+' · '+a+' · '+source+' (exemple)';results.append(el);
+  }
+  document.getElementById('catalog-preview-status').textContent=rows.length?rows.length+' résultat(s) de démo':'Aucun résultat dans les exemples.';
+ });
+}
+
 function draw(){
  $('lyraBox').hidden=page!==5;if(page===5)term=$('lyraText').value;
  $('tabs').innerHTML=['Mes titres','Playlists','Pour toi','Explorer','Lyra'].map((s,k)=>{let i=k===4?5:k;return '<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+s+'</button>'}).join('');
@@ -46,9 +69,9 @@ function draw(){
  else if(page===1)html='<div class="row"><h2>Playlists</h2><button class="primary fix" onclick="createList(false)">＋ Créer</button></div>'+db.playlists.map((p,i)=>collection(p,'go(1,db.playlists['+i+'])')).join('')+'<p>Touche les trois points d’un morceau pour l’ajouter à une playlist.</p>';
  else if(page===2)html='<section><b>Pour toi · FR / IT</b><p>Recherche locale par mots-clés dans tes fichiers et leurs métadonnées.</p><input class="wide" id="ask" placeholder="Musica italiana anni 90"><div class="row"><button class="primary" onclick="generate()">Créer avec mes MP3</button></div><div class="row"><button onclick="dj()">DJ personnel</button><button onclick="askPC()">Avec Ollama</button></div></section><h2>Mixes du jour</h2>'+mixes.map((p,i)=>collection(p,'go(2,mixes['+i+'])')).join('');
  else if(page===5)html='';
- else if(page===3)html='<h2>Catalogue du site</h2><input class="wide" placeholder="Jul, Stromae, clips…" oninput="term=this.value;limit=80;rows()"><p>Les clips et les recherches Apple Music s’ouvrent dans une autre application.</p>';
+ else if(page===3)html=catalogPreviewMarkup()+'<h2>Catalogue du site</h2><input class="wide" placeholder="Jul, Stromae, clips…" oninput="term=this.value;limit=80;rows()"><p>Les clips et les recherches Apple Music s’ouvrent dans une autre application.</p>';
  else html='<h2>File d’écoute</h2><div class="row"><select onchange="db.repeat=+this.value;ctrl(\'repeat\',db.repeat);save()">'+['Sans répétition','Répéter tout','Répéter le titre'].map((s,i)=>'<option '+((db.repeat||0)===i?'selected':'')+' value="'+i+'">'+s+'</option>').join('')+'</select><button onclick="ctrl(\'stop\');go(0)">Arrêter</button></div>';
- $('top').innerHTML=html;rows()
+ $('top').innerHTML=html;if(page===3)attachCatalogPreview();rows()
 }
 function rows(){
  const match=s=>normalizeText(s).includes(normalizeText(term));

@@ -58,6 +58,48 @@ struct OnlineList:Identifiable{
     var id:String
     var name:String
 }
+private struct CatalogPreview:View {
+    @State private var input = ""
+    @State private var submitted = ""
+    private let sample: [(title:String, artist:String, source:String)] = [
+        ("Around the World", "Daft Punk", "Spotify"),
+        ("One More Time", "Daft Punk", "Lyra"),
+        ("Harder, Better, Faster, Stronger", "Daft Punk", "Spotify"),
+        ("Instant Crush", "Daft Punk", "Lyra"),
+        ("Midnight City", "M83", "Spotify"),
+        ("Intro", "The xx", "Lyra")
+    ]
+    private var matches: [(title:String, artist:String, source:String)] {
+        let terms = submitted.split(whereSeparator: { $0.isWhitespace })
+        guard !terms.isEmpty else { return [] }
+        return sample.filter { row in
+            let text = row.title + " " + row.artist
+            return terms.allSatisfy { text.range(of: String($0), options:[.caseInsensitive,.diacriticInsensitive]) != nil }
+        }
+    }
+    private func search() { submitted = String(input.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) }
+    var body: some View {
+        List {
+            Section {
+                TextField("Titre ou artiste",text:$input).submitLabel(.search).onSubmit { search() }
+                Button("Rechercher") { search() }
+            } footer: {
+                Text("Démo : exemples, pas de requête à Spotify ou Lyra. Essaie Daft Punk.")
+            }
+            if !submitted.isEmpty {
+                Section("Résultats de démo") {
+                    if matches.isEmpty { Text("Aucun résultat dans les exemples.") }
+                    ForEach(matches.indices,id:\.self) { i in
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(matches[i].title)
+                            Text(matches[i].artist + " · " + matches[i].source + " (exemple)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }.navigationTitle("Rechercher un morceau")
+    }
+}
 struct Explore:View{
     @EnvironmentObject var lib:Library
     @State var q=""
@@ -73,6 +115,7 @@ struct Explore:View{
     var body:some View{
         NavigationStack{
             List{
+                NavigationLink("Recherche en ligne · Démo"){CatalogPreview()}
                 NavigationLink("Artistes et albums de mes MP3"){Artists()}
                 Section{
                     TextField("Titre, artiste ou album",text:$q).submitLabel(.search).onSubmit{if provider != 0{go()}}

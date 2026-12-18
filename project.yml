@@ -13,7 +13,7 @@ targets:
     info:
       path: Auralis/Info.plist
       properties:
-        CFBundleDisplayName: Auralis
+        CFBundleDisplayName: Auralis Test
         CFBundleShortVersionString: '5.0.0'
         CFBundleVersion: '500'
         UIBackgroundModes: [audio]
@@ -34,7 +34,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: be.auralis.music
+        PRODUCT_BUNDLE_IDENTIFIER: be.auralis.test.recherche
         TARGETED_DEVICE_FAMILY: '1'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
@@ -44,7 +44,7 @@ targets:
     sources: [Tests]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: be.auralis.music.tests
+        PRODUCT_BUNDLE_IDENTIFIER: be.auralis.test.recherche.tests
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: Auralis
