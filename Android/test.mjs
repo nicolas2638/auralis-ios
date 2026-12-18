@@ -2,13 +2,31 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const elements=new Map(),commands=[];
-const c=vm.createContext({Device:{read:()=>'{"tracks":[],"playlists":[],"automix":true}',save(){},searchLyra:q=>commands.push(q),play:q=>commands.push(JSON.parse(q))},document:{getElementById(id){if(!elements.has(id))elements.set(id,{style:{},value:''});return elements.get(id)}},scrollTo(){},setInterval(){}});
+function element(){
+ return {style:{},value:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn},
+   replaceChildren(){this.children=[]},append(child){this.children.push(child)}};
+}
+const c=vm.createContext({Device:{read:()=>'{"tracks":[],"playlists":[],"automix":true}',save(){},searchLyra:q=>commands.push(q),play:q=>commands.push(JSON.parse(q))},document:{createElement:()=>element(),getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)}},scrollTo(){},setInterval(){}});
 c.window=c;
 for(const f of ['Library','Mixes','Automix'])vm.runInContext(fs.readFileSync('Auralis/'+f+'.txt','utf8'),c);
 c.catalog=JSON.parse(fs.readFileSync('Auralis/Catalog.json'));
 vm.runInContext(fs.readFileSync('Android/studio.js','utf8'),c);
 vm.runInContext(fs.readFileSync('Android/index.html','utf8').split('<script>')[1].split('</script>')[0],c);
 for(let i=0;i<6;i++)c.go(i);
+c.go(3);
+elements.get('catalog-preview-q').value='Daft Punk';
+let prevented=false;
+elements.get('catalog-preview-form').events.submit({preventDefault(){prevented=true}});
+assert(prevented);
+const preview=elements.get('catalog-preview-results').children.map(x=>x.textContent);
+assert.equal(preview.length,4);
+assert(preview.some(x=>x.includes('Spotify (exemple)')));
+assert(preview.some(x=>x.includes('Lyra (exemple)')));
+assert.equal(commands.length,0);
+elements.get('catalog-preview-q').value='nom sans résultat';
+elements.get('catalog-preview-form').events.submit({preventDefault(){}});
+assert.equal(elements.get('catalog-preview-results').children.length,0);
+console.log('Android · Recherche de démonstration intégrée, aucun appel aux services.');
 c.receive('[]',JSON.stringify({playlists:[{name:'Lyra',entries:[{artist:'Gigi',title:'Italia'},{artist:'Test',title:'Autre'}]}]}));
 c.go(5);c.lyraChoose(0);assert.equal(commands.pop(),'Italia Gigi');
 c.receive(JSON.stringify([{id:'b'.repeat(64),title:'Italia',artist:'Gigi',file:'x',duration:120,aliases:[]}]),null);
