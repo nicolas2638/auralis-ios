@@ -13,11 +13,17 @@
 
 Avec un compte gratuit, 3 apps actives au total, dont SideStore, et 10 identifiants par période de 7 jours. Les extensions peuvent consommer des identifiants. Renouvelle les apps avant les 7 jours. Vérifie le compteur même si l’actualisation en arrière-plan est activée. Si SideStore expire ou si le jumelage est perdu, le PC peut être nécessaire. Une mise à jour depuis la source d’origine peut remplacer cette édition française.
 
+## Version 1.0
+
+[Compilation vérifiée du 20 décembre 2026](https://github.com/nicolas2638/auralis-ios/actions/runs/50638144414) sur Mac avec Xcode 26.6. L’IPA généré contient SideStore 0.7.0 modifié pour iPhone arm64, son widget et l’utilitaire de sauvegarde. La version minimale déclarée est iOS 15.0. Les contrôles portent sur le fichier et ne remplacent pas un essai sur iPhone.
+
+L’empreinte SHA-256 de l’IPA avant signature personnelle est `cbc0c1f0afd4a500022c50ffd1ed1e9643183f94def75268ba3fcebaad2d3199`.
+
 ## Sources et reconstruction
 
 Cette édition adapte [SideStore, révision 6133825](https://github.com/SideStore/SideStore/tree/613382511840fe3a8bcbb604eeb16edee492ce8e). Son code source correspondant associe cette révision et ses sous-modules fixes aux modifications intégrales publiées ici. Le script applique la traduction, ouvre Mes apps au démarrage, ajoute la feuille SignatureFR, protège l’export et retire la recopie du certificat privé dans le paquet. Les vérifications iOS, les profils et le moteur de signature SideStore restent nécessaires. Le nom SideStore est conservé pour le jumelage avec iloader. Certains outils avancés et les erreurs des services externes restent en anglais.
 
-Sur macOS avec Xcode 27.2, Python 3, Git et ldid, depuis ce dossier dans une copie propre, exécuter les commandes suivantes.
+Sur macOS avec Xcode 26.6 (version utilisée pour le premier IPA), Python 3, Git et ldid, depuis ce dossier dans une copie propre, exécuter les commandes suivantes.
 
 ~~~sh
 git clone --no-checkout https://github.com/SideStore/SideStore.git upstream
