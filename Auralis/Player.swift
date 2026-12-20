@@ -36,6 +36,8 @@ final class Player:NSObject,ObservableObject {
     private var artwork:MPMediaItemArtwork?
     // Only the active audio source should own the lock-screen transport controls.
     var onNativeStart:(()->Void)?
+    var onLiveTick: (() -> Void)?
+    var onLiveEnd: (() -> Void)?
     var onLocalPlay:((Song)->Void)?
     private var commands:[(MPRemoteCommand,Any)]=[]
     private(set) var hasWebAudio=false
@@ -78,6 +80,7 @@ final class Player:NSObject,ObservableObject {
     func yieldToWeb(){
         guard !hasWebAudio else{return}
         hasWebAudio=true
+        onLiveEnd?()
         resumeAfterCall=false
         if playing {pause()}
         for (command,token) in commands {command.removeTarget(token)}
@@ -157,7 +160,7 @@ final class Player:NSObject,ObservableObject {
     }
     func finishSleep(){
         sleepTimer?.invalidate();sleepUntil=nil;resumeAfterCall=false
-        if !hasWebAudio && playing {pause()}
+        if !hasWebAudio && playing {pause();onLiveEnd?()}
     }
     private func analyze(_ t:Song){
         guard let url=t.localURL,log.analysis[t.id]?.phase==nil,analyzing.insert(t.id).inserted else{return}
@@ -264,7 +267,7 @@ final class Player:NSObject,ObservableObject {
     func next(auto:Bool=false){
         if auto&&repeatMode==2{start(position)}
         else if let n=upcoming{start(n)}
-        else{pause();seek(0)}
+        else{pause();seek(0);onLiveEnd?()}
     }
     func select(_ n:Int){start(n)}
     func updateClock(){
@@ -277,7 +280,7 @@ final class Player:NSObject,ObservableObject {
                 let latency = min(0.45, max(0, p.node.outputPresentationLatency))
                 touch.follow(url, at: max(0, time - latency), duration: duration, volume: p.node.volume)
             }
-            if counter%6==0{elapsed=time}
+            if counter%6==0{elapsed=time;onLiveTick?()}
             if let t=current,p.isPlaying{
                 let now=ProcessInfo.processInfo.systemUptime
                 partial+=min(2,max(0,now-lastTick));lastTick=now
@@ -319,5 +322,6 @@ final class Player:NSObject,ObservableObject {
         }
         if let artwork{props[MPMediaItemPropertyArtwork]=artwork}
         MPNowPlayingInfoCenter.default().nowPlayingInfo=props
+        onLiveTick?()
     }
 }

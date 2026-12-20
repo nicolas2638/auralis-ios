@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 func clock(_ s:Double)->String{let n=Int(max(0,min(s,864000)));return String(format:"%d:%02d",n/60,n%60)}
 struct MiniPlayer:View{
     @EnvironmentObject var p:Player
-    @State var full=false
+    @Binding var full: Bool
     var body:some View {
         Group {
             if let t=p.current{
@@ -41,6 +41,7 @@ struct NowPlaying:View{
     @EnvironmentObject var p:Player
     @EnvironmentObject var lib:Library
     @Environment(\.dismiss) var dismiss
+    @State private var bigLyrics = false
     var body:some View{
         NavigationStack{
             ScrollView{
@@ -75,7 +76,15 @@ struct NowPlaying:View{
                             Spacer();RoutePicker().frame(width:44,height:44);Spacer()
                             NavigationLink{QueueView()}label:{Label("File",systemImage:"list.bullet")}
                         }
+                        Button { bigLyrics = true } label: {
+                            Label("Paroles en grand", systemImage: "rectangle.expand.vertical")
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                        }.buttonStyle(.bordered)
                         if t.file != nil {
+                            if #available(iOS 17.0, *) {
+                                StandByControls().padding(14)
+                                    .background(Color.indigo.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
+                            }
                             TouchControls(touch: p.touch).padding(14)
                                 .background(mint.opacity(0.075), in: RoundedRectangle(cornerRadius: 18))
                         }
@@ -86,6 +95,7 @@ struct NowPlaying:View{
                     }.padding(24)
                 }
             }.background(LinearGradient(colors:[mint.opacity(0.09),ink],startPoint:.top,endPoint:.bottom))
+            .fullScreenCover(isPresented: $bigLyrics) { ConsoleLyrics() }
             .navigationTitle("En écoute").navigationBarTitleDisplayMode(.inline).toolbar{Button("Fermer"){dismiss()}}
         }
     }
@@ -120,11 +130,6 @@ struct QueueView:View{
         }.navigationTitle("File d’écoute").toolbar{EditButton()}
     }
 }
-struct Line:Identifiable{
-    var id:Int
-    var time:Double?
-    var text:String
-}
 struct Lyrics:View{
     @EnvironmentObject var lib:Library
     @EnvironmentObject var p:Player
@@ -132,7 +137,7 @@ struct Lyrics:View{
     @ObservedObject var words=OfflineLyrics.shared
     @State var picking=false
     @State var target=""
-    var active:Int?{lines.last(where:{($0.time ?? .infinity)<=p.elapsed})?.id}
+    var active: Int? { SyncedText.active(lines, at: p.elapsed) }
     var body:some View{
         ScrollViewReader{proxy in
             ScrollView{
@@ -148,7 +153,7 @@ struct Lyrics:View{
                         }
                         Button("Importer un fichier .lrc"){target=song.id;picking=true}
                         ForEach(lines){l in
-                            Text(l.text).font(.title3.bold()).foregroundStyle(active==l.id ? mint:Color.white.opacity(l.time==nil ? 0.9:0.6))
+                            Text(l.text.isEmpty ? "♪" : l.text).font(.title3.bold()).foregroundStyle(active==l.id ? mint:Color.white.opacity(l.time==nil ? 0.9:0.6))
                                 .id(l.id).onTapGesture{if let t=l.time{p.seek(t)}}
                         }
                     }
@@ -164,23 +169,10 @@ struct Lyrics:View{
                 let text=try String(contentsOf:url,encoding:.utf8)
                 guard parse(text).contains(where:{$0.time != nil}) else{throw Message("Fichier LRC sans repères de temps.")}
                 lib.db.tracks[index].lyrics=text;lib.save(false);reload()
+                if #available(iOS 17.0, *) { ListeningSession.shared.invalidateText() }
             }catch{lib.notice=error.localizedDescription}
         }
     }
     func reload(){lines=parse(p.current.map{words.text(lib.song($0.id) ?? $0)} ?? "")}
-    func parse(_ raw:String)->[Line]{
-        var output=[Line]()
-        for row in raw.components(separatedBy:.newlines) where !row.isEmpty{
-            var value=row
-            var time:Double?
-            if row.hasPrefix("["),let split=row.firstIndex(of:"]"){
-                let parts=row[row.index(after:row.startIndex)..<split].split(separator:":")
-                if parts.count==2,let m=Double(parts[0]),let s=Double(parts[1]),m.isFinite,s.isFinite{
-                    time=m*60+s;value=String(row[row.index(after:split)...])
-                }
-            }
-            output.append(Line(id:output.count,time:time,text:value))
-        }
-        return output
-    }
+    func parse(_ raw: String) -> [Line] { SyncedText.parse(raw) }
 }

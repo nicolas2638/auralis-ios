@@ -111,8 +111,20 @@ final class MusicTouch: ObservableObject {
         didSet { UserDefaults.standard.set(intensity, forKey: "touch.level") }
     }
     @Published private(set) var status = "Prêt pour tes MP3"
+    @Published var tryInBackground = UserDefaults.standard.bool(forKey: "touch.tryInBackground52") {
+        didSet {
+            UserDefaults.standard.set(tryInBackground, forKey: "touch.tryInBackground52")
+            backgroundStopped = false
+            halt()
+        }
+    }
+    private var backgroundStopped = false
+    private var canFollow: Bool { foreground || (tryInBackground && !backgroundStopped) }
     var foreground = true {
-        didSet { if !foreground { halt() } }
+        didSet {
+            if foreground { backgroundStopped = false }
+            else if !tryInBackground { halt() }
+        }
     }
     private var engine: CHHapticEngine?
     private var running = false
@@ -212,12 +224,13 @@ final class MusicTouch: ObservableObject {
 
     private func prepare() throws -> CHHapticEngine {
         if let engine, running { return engine }
-        let h = try CHHapticEngine()
+        let h = try CHHapticEngine(audioSession: tryInBackground ? AVAudioSession.sharedInstance() : nil)
         h.playsHapticsOnly = true
         h.stoppedHandler = { [weak self, weak h] _ in
             DispatchQueue.main.async {
                 guard let self, let h, self.engine === h else { return }
                 self.running = false
+                if !self.foreground { self.backgroundStopped = true; self.halt() }
             }
         }
         h.resetHandler = { [weak self, weak h] in
@@ -234,7 +247,7 @@ final class MusicTouch: ObservableObject {
 
     private func play(_ pulse: MusicPulse, volume: Float) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard Self.supported, foreground, now >= retryAfter, volume > 0.06 else { return }
+        guard Self.supported, canFollow, now >= retryAfter, volume > 0.06 else { return }
         do {
             let h = try prepare()
             let strength = min(1, max(0, pulse.level * Float(intensity) * volume))
@@ -248,6 +261,7 @@ final class MusicTouch: ObservableObject {
             if source != nil && status != "Synchronisé avec la lecture" { status = "Synchronisé avec la lecture" }
         } catch {
             running = false
+            if !foreground { backgroundStopped = true; halt() }
             retryAfter = now + 3
             status = "Vibrations indisponibles pour le moment"
         }
@@ -287,7 +301,7 @@ final class MusicTouch: ObservableObject {
     }
 
     func follow(_ file: URL, at time: Double, duration: Double, volume: Float) {
-        guard enabled, systemCode == nil, foreground, Self.supported, duration > 0, time.isFinite else { return }
+        guard enabled, systemCode == nil, canFollow, Self.supported, duration > 0, time.isFinite else { return }
         if file != source || time < lastTime - 0.09 || (lastTime >= 0 && time - lastTime > 1) {
             if source != nil { halt() }
             source = file
@@ -358,7 +372,10 @@ struct TouchControls: View {
                     Button("Tester") { touch.test() }.buttonStyle(.bordered)
                         .accessibilityHint("Deux vibrations pour ajuster l’intensité")
                 }
-                Text("Les vibrations suivent tes fichiers locaux quand Auralis est à l’écran. Elles peuvent consommer plus de batterie.")
+                Toggle("Essayer en arrière-plan", isOn: $touch.tryInBackground).font(.subheadline)
+                Text(touch.tryInBackground
+                    ? "Pendant la lecture, Auralis essaie de continuer les vibrations écran verrouillé ou dans une autre app. iOS peut les interrompre. La consommation peut augmenter."
+                    : "Les vibrations locales suivent les morceaux quand Auralis est à l’écran.")
                     .font(.caption).foregroundStyle(.secondary)
         }
     }

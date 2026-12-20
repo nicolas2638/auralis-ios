@@ -15,6 +15,8 @@ let ink=Color(red:0.05,green:0.05,blue:0.065)
 struct RootView:View {
     @EnvironmentObject var lib:Library
     @StateObject private var lyra=LyraSession()
+    @State private var shortcut: WidgetDestination?
+    @State private var fullPlayer = false
     @StateObject private var draft = PlaylistDraft()
     @Environment(\.scenePhase) private var phase
     var body:some View {
@@ -45,7 +47,7 @@ struct RootView:View {
             if lyra.ownsAudio {
                 if lyra.tab != 4 || lyra.imports { LyraBar() }
             } else if lyra.tab != 4 || lyra.imports {
-                MiniPlayer()
+                MiniPlayer(full: $fullPlayer)
             }
             Divider()
             HStack(spacing:0){
@@ -58,9 +60,29 @@ struct RootView:View {
         }.background(ink.ignoresSafeArea())
         .environmentObject(lyra)
         .environmentObject(draft)
-        .onAppear{lyra.attach(lib.player);lib.player.touch.foreground = phase == .active}
+        .onAppear {
+            lyra.attach(lib.player)
+            lib.player.touch.foreground = phase == .active
+            if #available(iOS 17.0, *) { ListeningSession.shared.attach(lib) }
+        }
+        .onOpenURL { url in
+            guard url.scheme == "auralis-widget", let route = url.host,
+                  ["lyrics","standby","lists","mix","home"].contains(route) else { return }
+            let wasOpen = fullPlayer
+            fullPlayer = false
+            lyra.select(route == "lists" ? 1 : (route == "mix" ? 2 : 0))
+            let destination = WidgetDestination(rawValue: route)
+            if wasOpen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { shortcut = destination }
+            } else { shortcut = destination }
+        }
+        .fullScreenCover(item: $shortcut) { destination in WidgetScreen(destination: destination) }
+        .task(id: phase) {
+            if phase == .active { await AppUpdates.shared.check() }
+        }
         .onChange(of:phase){newPhase in
             lib.player.touch.foreground = newPhase == .active
+            if #available(iOS 17.0, *), newPhase == .active { ListeningSession.shared.sync() }
             if newPhase != .background {lyra.refreshPlayback()}else{lib.player.checkpoint()}
         }
         .task(id:lyra.webView != nil && phase == .active) {
@@ -117,6 +139,7 @@ struct Home: View {
         NavigationStack {
             List {
                 if q.isEmpty {
+                    UpdateLink()
                     if lib.available.isEmpty { welcome }
                     else { shortcuts }
                 }
@@ -247,7 +270,7 @@ struct Preferences:View{
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
-            Section{Text("Auralis 5.1 · iPhone").font(.headline)
+            Section{Text("Auralis 5.2 · iPhone").font(.headline)
                 Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Lyra se connecte à son site quand tu ouvres son onglet. Tes listes locales restent sur cet iPhone.").font(.footnote)
             }
         }.navigationTitle("Réglages")

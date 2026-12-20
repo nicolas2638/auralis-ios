@@ -158,7 +158,7 @@ private final class LyricsPolicy:NSObject,URLSessionTaskDelegate,@unchecked Send
             url.percentEncodedQuery=url.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
             guard let link=url.url else{continue}
             var req=URLRequest(url:link,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:14)
-            req.setValue("Auralis v5.1.0 (https://github.com/nicolas2638/auralis-ios)",forHTTPHeaderField:"User-Agent")
+            req.setValue("Auralis v5.2.0 (https://github.com/nicolas2638/auralis-ios)",forHTTPHeaderField:"User-Agent")
             req.setValue("application/json",forHTTPHeaderField:"Accept")
             do{
                 let (data,response)=try await fetch(req)

@@ -98,9 +98,6 @@ struct LocalWords:View{
 }
 struct StudioExtras:View{
     @AppStorage("auralis.theme") var theme=0
-    @State var version=""
-    @State var newer=false
-    @State var checking=false
     var body:some View{
         Section("Découvrir"){
             NavigationLink{ListenAround()}label:{Label("Reconnaître une musique",systemImage:"waveform.circle")}
@@ -111,23 +108,8 @@ struct StudioExtras:View{
             Picker("Couleurs",selection:$theme){
                 Text("Pochette").tag(0);Text("Menthe").tag(1);Text("Ambre").tag(2);Text("Lavande").tag(3)
             }
-            Button("Vérifier les mises à jour · 5.1.0"){Task{await check()}}.disabled(checking)
-            if !version.isEmpty{Text(version).font(.footnote)}
-            if newer{Link("Voir la nouvelle version",destination:URL(string:"https://github.com/nicolas2638/auralis-ios/actions?query=branch%3Aauralis-ios-5-1")!)}
+            UpdateButton()
         }
-    }
-    struct Release:Decodable{let version:String;let build:Int}
-    func check()async{
-        checking=true;version="Vérification…";newer=false
-        defer{checking=false}
-        do{
-            let url=URL(string:"https://raw.githubusercontent.com/nicolas2638/auralis-ios/auralis-ios-5-1/version.json")!
-            let (data,r)=try await URLSession.shared.data(for:URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:12))
-            guard (r as? HTTPURLResponse)?.statusCode==200,data.count<2048 else{throw URLError(.badServerResponse)}
-            let release=try JSONDecoder().decode(Release.self,from:data)
-            newer=release.build>510
-            version=newer ? "Version \(release.version) disponible. Signature requise.":"Auralis est à jour."
-        }catch{version="Impossible de joindre GitHub. Réessaie avec Internet."}
     }
 }
 struct PCPlayback:Codable {

@@ -1,9 +1,9 @@
-name: Auralis 5.1 • iPhone
+name: Auralis 5.2 • iPhone
 on:
   workflow_dispatch:
   push:
-    branches: [auralis-ios-5-1]
-    paths: ['Auralis/**', 'Checks/**', 'Tests/**', 'project.yml', '.github/workflows/studio-iphone.yml']
+    branches: [auralis-ios-5-2]
+    paths: ['Auralis/**', 'Shared/**', 'Widgets/**', 'Checks/**', 'Tests/**', 'project.yml', '.github/workflows/studio-iphone.yml']
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,8 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          xcrun swiftc -frontend -parse Auralis/*.swift Tests/*.swift
+          xcrun swiftc -frontend -parse Auralis/*.swift Shared/*.swift Tests/*.swift
+          xcrun swiftc -frontend -parse Widgets/*.swift Shared/*.swift -D AURALIS_WIDGET
           gen="$RUNNER_TEMP/auralis-tools"
           mkdir -p "$gen"
           curl -LfsS --max-time 100 --retry 2 -o "$gen/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
@@ -48,15 +49,21 @@ jobs:
           test -x "$app/Auralis"
           lipo "$app/Auralis" -verify_arch arm64
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = be.auralis.music
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 5.1.0
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 5.2.0
           test "$(plutil -extract MusicHapticsSupported raw "$app/Info.plist")" = true
-          zip -qr Auralis-5.1.0-unsigned.ipa Payload
-          unzip -t Auralis-5.1.0-unsigned.ipa
-          shasum -a 256 Auralis-5.1.0-unsigned.ipa
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          extension="$app/PlugIns/AuralisWidgets.appex"
+          test -x "$extension/AuralisWidgets"
+          lipo "$extension/AuralisWidgets" -verify_arch arm64
+          test "$(plutil -extract CFBundleIdentifier raw "$extension/Info.plist")" = be.auralis.music.widgets
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$extension/Info.plist")" = com.apple.widgetkit-extension
+          zip -qr Auralis-5.2.0-unsigned.ipa Payload
+          unzip -t Auralis-5.2.0-unsigned.ipa
+          shasum -a 256 Auralis-5.2.0-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Auralis-iOS
-          path: Auralis-5.1.0-unsigned.ipa
+          path: Auralis-5.2.0-unsigned.ipa
           retention-days: 14
       - name: Tester sur simulateur iPhone
         run: |
