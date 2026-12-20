@@ -1,0 +1,55 @@
+name: Mises à jour Auralis pour iPhone
+run-name: Auralis 5.2.0 pour iPhone • Télécharger l’IPA dans le résumé
+on:
+  push:
+    branches: [auralis-ios-5-1]
+    paths: ['version.json']
+permissions:
+  contents: read
+jobs:
+  download:
+    name: Vérifier le fichier et afficher son lien
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Vérifier l’IPA et afficher le lien permanent
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib, re, subprocess, zipfile
+          data = pathlib.Path("version.json").read_bytes()
+          assert len(data) < 2048
+          item = json.loads(data)
+          assert isinstance(item["build"], int) and item["build"] > 510
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", item["version"])
+          filename = "Auralis-" + item["version"] + "-unsigned.ipa"
+          url = item["ipa"]
+          assert re.fullmatch(r"https://github\.com/nicolas2638/auralis-ios/raw/[0-9a-f]{40}/Distributions/" + re.escape(filename), url)
+          subprocess.run(["curl", "--proto", "=https", "--proto-redir", "=https", "-fLsS", "--max-time", "50",
+                          "--retry", "4", "--retry-all-errors", "--output", filename, url], check=True)
+          digest = hashlib.sha256(pathlib.Path(filename).read_bytes()).hexdigest()
+          assert digest == item["sha256"]
+          with zipfile.ZipFile(filename) as z:
+              assert z.testzip() is None
+              root = "Payload/Auralis.app/"
+              info = plistlib.loads(z.read(root+"Info.plist"))
+              assert info["CFBundleIdentifier"] == "be.auralis.music"
+              assert info["CFBundleShortVersionString"] == item["version"]
+              assert info["CFBundleVersion"] == str(item["build"])
+              assert root+"PlugIns/AuralisWidgets.appex/AuralisWidgets" in z.namelist()
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "w", encoding="utf-8") as page:
+              print("## [Télécharger " + filename + "](" + url + ")\n", file=page)
+              print("IPA vérifiée, non signée. Utilise Sideloadly avec le même compte Apple et le même identifiant que pour ta version actuelle. Garde l’application installée et conserve son extension AuralisWidgets.\n", file=page)
+              print("Dans le lecteur, active **Paroles en veille**. Pose l’iPhone en charge à l’horizontale et touche l’activité Auralis pour afficher le morceau et les paroles synchronisées.\n", file=page)
+              print("Empreinte SHA-256 `" + digest + "`", file=page)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-iPhone
+          path: Auralis-*-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
