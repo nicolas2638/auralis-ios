@@ -1,0 +1,72 @@
+name: SideStore FR pour iPhone
+on:
+  push:
+    branches: [signature-ipa-fr]
+    paths-ignore: ['README.md', 'LICENSE']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 27
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - name: Lire les modifications de la version FR
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Récupérer SideStore et ses dépendances fixes
+        uses: actions/checkout@v6
+        with:
+          repository: SideStore/SideStore
+          ref: 613382511840fe3a8bcbb604eeb16edee492ce8e
+          path: upstream
+          persist-credentials: false
+          submodules: recursive
+      - name: Préparer et contrôler les adaptations
+        run: |
+          set -euo pipefail
+          if test -d /Applications/Xcode_27.2.app; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+          uname -m
+          test "$(git -C upstream rev-parse HEAD)" = 613382511840fe3a8bcbb604eeb16edee492ce8e
+          git -C upstream submodule status
+          python3 prepare.py upstream
+          git -C upstream diff --stat
+          which ldid || brew install ldid
+      - name: Compiler pour iPhone sans certificat personnel
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          if ! make -B build > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -iE 'error:|error [0-9]|fatal:|unexpected|cannot |warning:.*failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | cut -c1-400 | sort -u | head -90 || true
+            tail -30 "$RUNNER_TEMP/build.log" | cut -c1-350
+            exit 1
+          fi
+          tail -6 "$RUNNER_TEMP/build.log" | cut -c1-330
+      - name: Préparer le paquet avec les droits de développement
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          make fakesign
+          make ipa > "$RUNNER_TEMP/ipa.log"
+          mv SideStore.ipa ../SideStore-FR-1.0-unsigned.ipa
+      - name: Tester l’archive, l’exécutable et les ressources
+        run: |
+          set -euo pipefail
+          python3 check.py SideStore-FR-1.0-unsigned.ipa
+          shasum -a 256 SideStore-FR-1.0-unsigned.ipa > SHA256.txt
+          cat SHA256.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Conserver le fichier IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: SideStore-FR-1.0
+          path: |
+            SideStore-FR-1.0-unsigned.ipa
+            SHA256.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
