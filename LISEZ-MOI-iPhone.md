@@ -1,46 +1,39 @@
-# Auralis 5.1 pour iPhone
+# Auralis 5.2 pour iPhone
 
-Ce dossier contient le projet iPhone et ses tests. L’IPA installable s’obtient après compilation et signature. Les fichiers audio personnels restent en dehors du projet.
+Cette mise à jour conserve la bibliothèque de la version 5 et ajoute deux widgets, une activité en direct et un affichage des paroles en grand.
 
-## Première écoute
+## Avant de changer de version
 
-Dans **Mes titres**, touche **+** pour ajouter des fichiers audio ou un dossier. Pour reprendre une bibliothèque depuis le PC, choisis **Depuis mon PC**. Le menu **…** donne accès aux réglages, aux artistes, aux albums et à l’historique.
+Conserve tes MP3 d’origine. Exporte tes playlists et tes favoris depuis les réglages si tu souhaites une copie de secours. Cet export ne contient aucun fichier audio. Garde Auralis sur ton iPhone et utilise le même compte Apple et le même identifiant d’application dans Sideloadly.
 
-Pour une mise à jour, garde tes originaux sur le PC et exporte tes listes dans les réglages. L’export des listes ne contient aucun MP3. Garde l’application existante et utilise le même compte de signature et le même identifiant d’application. Ne désinstalle pas l’ancienne version pour faire de la place.
+L’IPA est non signée. Sous Windows, branche ton iPhone, glisse le fichier IPA dans Sideloadly et laisse l’extension **AuralisWidgets** dans l’app. Si Sideloadly demande de supprimer des extensions ou PlugIns, conserve celle-ci pour que les widgets et l’activité en direct soient disponibles. Ouvre l’app après l’installation. Une signature avec un compte Apple gratuit doit être renouvelée au bout de sept jours.
 
-## Créer une playlist
+## Voir les paroles dans En veille
 
-Dans **Pour toi**, décris ta sélection en français ou en italien. Tu peux aussi partir du raccourci **Créer une playlist** dans **Mes titres**.
+1. Dans les réglages de l’iPhone, active **En veille** et autorise les activités en direct pour Auralis.
+2. Ouvre Auralis et lance un MP3. Touche le mini-lecteur, puis active **Paroles en veille**. Le titre et l’artiste pourront apparaître sans déverrouiller le téléphone. Si tu désactives **Afficher les paroles**, seul le suivi du morceau reste visible.
+3. Vérifie que le panneau indique **Paroles synchronisées**. Pour un morceau sans repères de temps, ouvre **Paroles** pour chercher une version synchronisée ou importer un fichier LRC. Les paroles locales sont prioritaires.
+4. Branche l’iPhone, pose-le immobile sur la tranche et verrouille-le. Touche la petite icône de l’activité Auralis pour voir le titre, l’artiste, la progression et les paroles en grand.
 
-- « 15 titres italiens pour danser sans rap »
-- « 10 brani italiani anni 90 senza Laura Pausini »
-- « 20 morceaux entre 105 et 125 BPM »
-- « Mes favoris sans les titres déjà écoutés »
+L’activité s’actualise sur les changements de ligne. iOS garde la main sur la cadence d’affichage, notamment lorsque la luminosité est réduite. Si l’activité a été balayée, touche **Relancer** dans Auralis. Les morceaux du lecteur web Lyra ne sont pas analysés.
 
-Touche **Options et exclusions** pour régler le nombre de titres, choisir les favoris, varier les artistes ou éviter les 20 dernières écoutes. Sépare les noms à exclure par des virgules. Le nombre écrit dans la demande a priorité sur le réglage, dans la limite de 200.
+Pour lire sans chargeur, choisis **Paroles en grand** dans le lecteur et tourne l’iPhone. Ce mode reste dans Auralis, suit l’horloge de lecture et permet de toucher une ligne pour reprendre à cet endroit. **Garder allumé** ne s’applique que pendant la lecture et lorsque cet écran est visible.
 
-Auralis utilise les informations des fichiers, le nom des dossiers et les tempos connus. Les estimations de langue et de style peuvent se tromper. Un morceau sans année fiable peut manquer dans une demande par décennie. Pour chercher par tempo, utilise **Analyser les tempos manquants**, garde l’app ouverte, puis relance la sélection. L’analyse peut être interrompue.
+## Deux widgets
 
-Le mode local fonctionne sans compte. L’IA de l’iPhone et l’assistant Ollama sur le PC associé restent facultatifs. Si tu choisis Ollama, le texte de la demande part vers ce PC. Par défaut, la sélection reste sur l’iPhone. Les réglages de paroles en ligne restent indépendants.
+- **Auralis · Commandes** permet de reprendre la lecture, de la mettre en pause ou de changer de titre. Il existe en petit format et en format rectangulaire pour l’écran verrouillé.
+- **Auralis · Paroles et veille** ouvre les réglages de l’activité en direct. Le format moyen offre aussi un accès aux paroles en grand, aux playlists et à Pour toi. Le format circulaire ouvre les paroles.
 
-Dans l’aperçu, touche un titre pour l’écouter. Les flèches circulaires le remplacent quand il reste une autre proposition. Le signe moins le retire de l’aperçu. **Ajouter d’autres titres** complète la sélection. Modifie le nom, puis touche **Enregistrer dans Playlists**. L’aperçu reste en mémoire pendant les changements d’onglet, jusqu’à la fermeture de l’app. Pour composer une liste à la main, choisis **Playlists → Choisir les titres moi-même**.
+Les widgets et l’activité en direct de cette version demandent iOS 17 ou ultérieur. Ils partagent une seule extension. L’app principale conserve iOS 16 comme version minimale. Les widgets sont des commandes et des raccourcis. Le suivi ligne par ligne sur l’écran verrouillé est assuré par l’activité en direct.
 
-## Ressentir les MP3
+## Vibrations et mises à jour
 
-Lance un fichier local et touche le mini-lecteur. Active **Musique tactile**, règle l’intensité et touche **Tester**. Deux vibrations permettent de vérifier le réglage. Le même panneau se trouve dans **Studio**.
+Dans **Studio → Musique tactile**, les modes **Rythme** et **Basses** traitent le fichier localement. L’option **Essayer en arrière-plan** est facultative. Auralis essaie de conserver les vibrations pendant la lecture audio avec l’iPhone verrouillé ou dans une autre app. iOS peut arrêter le moteur tactile. L’app respecte cet arrêt et peut reprendre au retour au premier plan. La piste Apple reste une option pour les enregistrements pris en charge.
 
-- **Rythme** suit les attaques du son. **Basses** conserve surtout les pulsations graves.
-- L’analyse locale travaille par petits extraits, sans micro et sans réécrire les MP3. Elle s’arrête en pause et quand l’app quitte le premier plan. La lecture audio peut continuer en arrière-plan.
-- **Privilégier la piste Apple** est facultatif sur iOS 18 et plus. Active aussi **Réglages → Accessibilité → Musique tactile** sur l’iPhone. Si un code ISRC est présent et qu’iOS confirme une piste tactile, Auralis transmet ce code à la lecture système. Dans les autres cas, l’analyse locale reste disponible. Le lecteur web Lyra et les liens en ligne ne sont pas analysés.
-- Les vibrations peuvent augmenter la consommation de batterie. Le délai dépend aussi de la sortie audio, en particulier en Bluetooth. Leur ressenti se vérifie sur un iPhone physique.
+La version 5.1 vérifie les mises à jour sur demande dans **Studio**. La 5.2 vérifie aussi à l’ouverture au maximum une fois par jour après une vérification réussie. Tu peux couper la vérification automatique dans **Studio**. Seules les métadonnées de version sont consultées sur GitHub. Le téléchargement, la signature et l’installation restent manuels.
 
-## Projet et vérifications
+## Fichiers du projet
 
-Le projet part de la version stable 5.0.0, révision `c2ff5b2128177fae05423ed3917406654d166076`. L’identifiant reste `be.auralis.music` et le numéro de build est 510. Les données de la bibliothèque, l’historique et l’égaliseur gardent les clés de stockage de la version 5.
+Le fichier `project.yml` décrit les cibles Auralis, AuralisWidgets et AuralisTests. Les fichiers communs sont dans `Shared`. Les sources de l’extension sont dans `Widgets`. XcodeGen 2.49.1 permet de générer le projet Xcode. Le flux `.github/workflows/studio-iphone.yml` utilise un Mac standard et produit une IPA arm64 sans signature. Les tests de sélection musicale s’exécutent aussi avec `node Checks/verify.mjs`.
 
-- `node Checks/verify.mjs` vérifie les règles partagées, le classement, les cas en français et en italien, les exclusions, les empreintes, les imports et Automix.
-- Le fichier `project.yml` décrit l’app et les tests pour XcodeGen. Sur Mac, utiliser Xcode 26 ou ultérieur et XcodeGen 2.49.1, puis lancer `xcodegen generate` dans le dossier du projet. Ouvrir `Auralis.xcodeproj` et sélectionner le schéma Auralis.
-- Le flux iPhone dans `.github/workflows/studio-iphone.yml` cible la branche `auralis-ios-5-1`. Il vérifie le paquet arm64 et prévoit les tests sur simulateur quand celui-ci est disponible. L’artefact produit par la compilation n’est pas signé.
-- Les tests natifs incluent une piste synthétique, les silences, la reprise après déplacement, le filtrage des basses, la lecture d’une base de la version 5 et la sélection locale. Ils nécessitent Xcode. Le simulateur ne permet pas de confirmer le ressenti physique des vibrations.
-
-Les fonctions de la version 5 sont décrites dans `STUDIO.md`. Pour les menus et le suivi de version sur iPhone, les indications de ce fichier-ci sont prioritaires.
+Le canal iPhone est le fichier `version.json` de la branche `auralis-ios-5-1` afin que les appareils qui utilisent encore cette version puissent vérifier les mises à jour. Pour chaque version annoncée, le lien cible une révision Git précise et l’annonce compare les octets téléchargés à l’empreinte SHA-256 du paquet validé.
