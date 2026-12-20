@@ -11,6 +11,7 @@ struct Song: Codable, Identifiable, Hashable {
     var favorite = false
     var file: String?, cover: String?, lyrics: String?, group: String?, link: String?
     var media:String?
+    var language:String?
     var downloadAllowed:Bool?
     var licenseLink:String?
     var download:URL?{
@@ -119,6 +120,7 @@ enum FileImport {
             switch key {
             case "TCON","©gen","gnre": track.genre=tag.stringValue ?? ""
             case "TYER","TDRC","©day": track.year=Int((tag.stringValue ?? "").prefix(4)) ?? track.year
+            case "TLAN","lang": track.language=tag.stringValue.map{String($0.prefix(3)).lowercased()}
             case "TBPM","tmpo": track.bpm=Double(tag.stringValue ?? "") ?? 0
             case "USLT","©lyr": track.lyrics=tag.stringValue.map{String($0.prefix(30000))}
             default:break
@@ -187,6 +189,20 @@ enum FileImport {
         if rebuild {refresh()}
         guard !protectedDB else{notice="Sauvegarde protégée. Impossible d’enregistrer.";return}
         do{try JSONEncoder().encode(db).write(to:database,options:.atomic)}catch{notice="Échec de l’enregistrement. "+error.localizedDescription}
+    }
+    @discardableResult func insertNew(_ list: Playlist) -> Bool {
+        guard !protectedDB else { notice = "Sauvegarde protégée. Ta liste reste dans l’aperçu."; return false }
+        var copy = db
+        copy.playlists.insert(list, at: 0)
+        do {
+            try JSONEncoder().encode(copy).write(to: database, options: .atomic)
+            db = copy
+            refresh()
+            return true
+        } catch {
+            notice = "Échec de l’enregistrement. " + error.localizedDescription
+            return false
+        }
     }
     func update(_ p:Playlist){
         if let i=db.playlists.firstIndex(where:{$0.id==p.id}) {db.playlists[i]=p}

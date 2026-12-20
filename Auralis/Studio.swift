@@ -131,7 +131,7 @@ struct StudioButton:View{
                 Label("Reprendre · "+song.display+" · "+clock(p.log.offset),systemImage:"play.circle.fill").lineLimit(1)
             }
         }
-        NavigationLink{StudioPanel()}label:{Label("Studio · Son, DJ et statistiques",systemImage:"slider.horizontal.3")}
+        NavigationLink{StudioPanel()}label:{Label("Studio · Son et vibrations",systemImage:"slider.horizontal.3")}
     }
 }
 struct StudioPanel:View{
@@ -151,6 +151,7 @@ struct StudioPanel:View{
                 Button{large=true}label:{Label("Mode voiture · Grandes commandes",systemImage:"car.fill")}
                 NavigationLink{Lyrics()}label:{Label("Karaoké · Paroles",systemImage:"music.mic")}
             }footer:{Text("Le DJ tient compte de tes favoris, de tes écoutes et des analyses disponibles.")}
+            Section { TouchControls(touch: p.touch) }
             StudioExtras()
             Section("Son des fichiers locaux"){
                 SoundPresets()

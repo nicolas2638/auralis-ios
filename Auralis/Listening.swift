@@ -75,6 +75,10 @@ struct NowPlaying:View{
                             Spacer();RoutePicker().frame(width:44,height:44);Spacer()
                             NavigationLink{QueueView()}label:{Label("File",systemImage:"list.bullet")}
                         }
+                        if t.file != nil {
+                            TouchControls(touch: p.touch).padding(14)
+                                .background(mint.opacity(0.075), in: RoundedRectangle(cornerRadius: 18))
+                        }
                         Divider()
                         NavigationLink{StudioPanel()}label:{Label("Son et minuterie",systemImage:"slider.horizontal.3")}
                         HStack{MixSwitch();if p.bpm>0{Text("\(Int(min(p.bpm,999))) BPM").font(.caption.monospacedDigit()).foregroundStyle(.secondary)}}

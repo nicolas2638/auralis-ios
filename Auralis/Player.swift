@@ -4,6 +4,7 @@ import MediaPlayer
 import JavaScriptCore
 
 final class Player:NSObject,ObservableObject {
+    let touch = MusicTouch()
     @Published var queue=[Song]()
     @Published var position=0
     @Published var current:Song?
@@ -40,6 +41,7 @@ final class Player:NSObject,ObservableObject {
     private(set) var hasWebAudio=false
     override init(){
         super.init()
+        touch.onSystemChange = { [weak self] in self?.info() }
         if let url=Bundle.main.url(forResource:"Automix",withExtension:"txt"),let code=try? String(contentsOf:url,encoding:.utf8){
             js.evaluateScript(code);plan=js.evaluateScript("transition")
         }
@@ -188,6 +190,7 @@ final class Player:NSObject,ObservableObject {
                 local=p
             } else if let url=song.stream {stream=AVPlayer(url:url)}
             else {throw Message("Ce titre attend son fichier audio.")}
+            touch.halt()
             endFade()
             if overlap>0 {
                 tail=audio;overlapSeconds=overlap
@@ -201,6 +204,7 @@ final class Player:NSObject,ObservableObject {
             network?.pause();network=stream;audio=local
             issue=nil;position=n;current=song;elapsed=0;duration=local?.duration ?? song.duration
             artwork=nil;bpm=song.bpm;fade=0
+            touch.selectFile(song.localURL)
             partial=0
             if local != nil {
                 if bpm==0{bpm=log.analysis[song.id]?.bpm ?? 0}
@@ -227,7 +231,7 @@ final class Player:NSObject,ObservableObject {
     }
     private func mixInfo(_ a:SoundPrint)->[String:Double]{["bpm":a.bpm,"phase":a.phase ?? -1]}
     private func endFade(){tail?.stop();tail=nil;overlapSeconds=0;audio?.node.volume=1;audio?.mix(0)}
-    func pause(){checkpoint();audio?.pause();network?.pause();endFade();playing=false;tick?.invalidate();tick=nil;info()}
+    func pause(){touch.halt();checkpoint();audio?.pause();network?.pause();endFade();playing=false;tick?.invalidate();tick=nil;info()}
     func toggle(){if playing{pause()}else{resume()}}
     func resume(){
         guard current != nil else{return}
@@ -244,6 +248,7 @@ final class Player:NSObject,ObservableObject {
         info()
     }
     func seek(_ value:Double){
+        touch.halt()
         endFade()
         let time=max(0,min(value,duration))
         audio?.currentTime=time;network?.seek(to:CMTime(seconds:time,preferredTimescale:600));elapsed=time;info()
@@ -268,6 +273,10 @@ final class Player:NSObject,ObservableObject {
         counter+=1
         if let p=audio{
             let time=p.currentTime
+            if touch.enabled, p.isPlaying, let url = current?.localURL {
+                let latency = min(0.45, max(0, p.node.outputPresentationLatency))
+                touch.follow(url, at: max(0, time - latency), duration: duration, volume: p.node.volume)
+            }
             if counter%6==0{elapsed=time}
             if let t=current,p.isPlaying{
                 let now=ProcessInfo.processInfo.systemUptime
@@ -305,6 +314,9 @@ final class Player:NSObject,ObservableObject {
     func info(){
         guard !hasWebAudio,let song=current else{return}
         var props:[String:Any]=[MPMediaItemPropertyTitle:song.display,MPMediaItemPropertyArtist:song.artist,MPMediaItemPropertyAlbumTitle:song.album,MPMediaItemPropertyPlaybackDuration:duration,MPNowPlayingInfoPropertyElapsedPlaybackTime:elapsed,MPNowPlayingInfoPropertyPlaybackRate:playing ? 1:0]
+        if #available(iOS 18.0, *), let code = touch.systemCode {
+            props[MPNowPlayingInfoPropertyInternationalStandardRecordingCode] = code
+        }
         if let artwork{props[MPMediaItemPropertyArtwork]=artwork}
         MPNowPlayingInfoCenter.default().nowPlayingInfo=props
     }

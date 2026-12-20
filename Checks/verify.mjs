@@ -68,3 +68,72 @@ assert.equal(c.alignedFade(5,200,first,{}),5);
 const mix=c.alignedFade(5,200,first,second);
 assert(mix>4.5&&mix<5);
 console.log("Empreintes, bruit, silence et calage du mix OK",c.soundScore(key,sample),c.soundScore(other,sample));
+
+// Regression cases for the iPhone playlist editor. All recordings are fixtures.
+{
+  const tune=(id,title,artist,genre,year,bpm,group='',favorite=false)=>
+    ({id,title,artist,genre,year,bpm,group,favorite,file:id+'.mp3'});
+  const tracks=[
+    tune('1','Matin','Jul','rap',2019,120,'Français',true),
+    tune('2','Fête','Les Deux','Rap',2021,115,'Français',true),
+    tune('3','Fête (1)','Les Deux','Rap',2021,115,'Français',true),
+    tune('4','È già sera','Laura Pausini','Pop',1997,86,'Italiane'),
+    tune('5','Ancora','Eros Ramazzotti','pop',1991,104,'Italiane',true),
+    tune('6','Danza','Notte','Dance',2024,122,'Italiane'),
+    tune('7','Secondo','Notte','House',2020,134,'Italiane'),
+    tune('8','Outro','Notte','Electronic',2025,0,'Italiane'),
+    {...tune('9','Road','Les Deux','Rock',2019,141),language:'eng'},
+    {...tune('10','Chanson','Jul','Rap',2020,125),file:null},
+    tune('11','Petit matin','Les Autres','Rap',2021,93,'Français',true),
+    tune('12','Fin','Groupe test','ambient',1993,0)
+  ];
+  const db={tracks,playlists:[{kind:'Perso',name:'Italien sans Jul',trackIds:['11']}]};
+  const plan=(query,options={})=>JSON.parse(c.playlistPlan(JSON.stringify({query,db,...options})));
+  const ids=(query,o)=>plan(query,o).ids.sort();
+  const artist=id=>tracks.find(t=>t.id===id).artist;
+  for(let i=0;i<10;i++){
+    assert.deepEqual(ids('10 titres de rap français sans Les Deux et Jul',{hints:'Jul rap'}),['11']);
+    assert.deepEqual(ids('Canzoni italiane anni 90 senza Laura Pausini'),['5']);
+    assert.deepEqual(ids('15 chansons italiennes sans Eros Ramazzotti, Laura Pausini'),['6','7','8']);
+    assert.deepEqual(ids('Rap français sans Jul',{exclude:'Les Deux'}),['11']);
+    assert.deepEqual(ids('Titres italiens pour le sport',{exclude:'Notte'}),[]);
+    assert.deepEqual(ids('Musica italiana tra 110 e 125 BPM',{analysis:{'8':{bpm:115}}}),['6','8']);
+    assert.deepEqual(ids('Mes favoris de Jul'),['1']);
+    assert.deepEqual(ids('années 90 sans pop'),['12']);
+    assert.deepEqual(ids('rock français',{hints:'Jul Les Deux'}),[]);
+    assert.deepEqual(ids('pas trop lent ni trop rapide italien',{exclude:'Notte'}),['5']);
+    assert.deepEqual(ids('titres sans rap',{favoritesOnly:true}),['5']);
+    assert.deepEqual(ids('mes favoris',{recent:['1','11'],avoidRecent:true}).map(artist).sort(),['Eros Ramazzotti','Les Deux']);
+  }
+  assert.equal(plan('120 bpm').unknownTempo,2);
+  assert.equal(plan('2 brani italiani').ids.length,2);
+  assert.equal(plan('3 titres de rap français').ids.length,3);
+  assert.equal(plan('rap français',{limit:2}).alternates.length,1);
+  assert.equal(plan('playlist',{limit:200}).ids.length,10);
+  assert.deepEqual(ids('Artiste introuvable xyz'),[]);
+  assert.deepEqual(ids('favoris',{skip:['1','2','3','5']}),['11']);
+  const many=Array.from({length:400},(_,i)=>tune('q'+i,'T'+i,'Band '+i%4,'',2020,110));
+  const order=plan('80 titres',{db:{tracks:many,playlists:[]}}).ids;
+  assert.equal(order.length,80);
+  assert.equal(new Set(order).size,80);
+  assert(order.every((x,i)=>!i||Number(x.slice(1))%4!==Number(order[i-1].slice(1))%4));
+  console.log('Playlists OK · exclusions, doublons, diversité, langue, dates, tempo, favoris et bibliothèque locale');
+}
+{
+  const sparse=String.fromCharCode(...Array.from({length:150},(_,i)=>i%3===0?300+(i%13):256));
+  assert.equal(c.soundScore(sparse,sparse),1);
+  assert.equal(c.soundScore(sparse,String.fromCharCode(...Array(150).fill(256))),0);
+  assert.equal(c.soundScore(sparse,sparse.slice(0,12)+String.fromCharCode(...Array(138).fill(256))),0);
+}
+{
+ const tracks = [
+   {id:'a',title:'Test',artist:'Band',group:'90s Party',file:'1.mp3'},
+   {id:'b',title:'Test',artist:'Other',group:'Musica dance italiana 70_80_90',file:'2.mp3'},
+   {id:'c',title:'Test',artist:'Other',group:'Musica dance italiana 70_80_90',year:1993,file:'3.mp3'}
+ ];
+ const ask = query=>JSON.parse(c.recommend(JSON.stringify({query,db:{tracks,playlists:[]}}))).sort();
+ assert.deepEqual(ask("J’aimerais 10 titres des années 90"),['a','c']);
+ assert.deepEqual(ask("J’aimerais 10 titres italiens des années 90"),['c']);
+ assert.deepEqual(ask("Mes favoris"),[]);
+ assert.equal(ask("5 brani italiani").length,1);
+}

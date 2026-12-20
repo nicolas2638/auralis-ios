@@ -184,6 +184,11 @@ function soundKey(pcm) {
 function soundScore(key,query){
   let count=Math.floor(query.length/3);
   if(count<30||key.length<query.length||new Set(query).size<9)return 0;
+  // Unvoiced bands have no landmark. Count only real observations, with
+  // a minimum of one informative band per frame on average.
+  let observed=0;
+  for(let i=0;i<query.length;i++)if(query.charCodeAt(i)!==256)observed++;
+  if(observed<count)return 0;
   let best=0;
   for(let pos=0;pos<=key.length-query.length;pos+=3){
     let score=0;
@@ -196,7 +201,7 @@ function soundScore(key,query){
     }
     if(score>best)best=score;
   }
-  return best/query.length;
+  return best/observed;
 }
 function pulsePhase(pcm,bpm,offset=0){
   if(!(bpm>=55&&bpm<=190))return -1;

@@ -14,8 +14,9 @@ targets:
       path: Auralis/Info.plist
       properties:
         CFBundleDisplayName: Auralis
-        CFBundleShortVersionString: '5.0.0'
-        CFBundleVersion: '500'
+        CFBundleShortVersionString: '5.1.0'
+        CFBundleVersion: '510'
+        MusicHapticsSupported: true
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UIApplicationSceneManifest:

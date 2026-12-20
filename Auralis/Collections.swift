@@ -1,14 +1,11 @@
 import SwiftUI
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 struct Playlists:View{
     @EnvironmentObject var lib:Library
     @AppStorage("hidden") var hidden=""
     @State var q=""
     @State var kind="Toutes"
-    @State var name=""
+    @EnvironmentObject var lyra: LyraSession
     @State var create=false
     var rows:[Playlist]{
         lib.db.playlists.filter{p in
@@ -18,15 +15,21 @@ struct Playlists:View{
     var body:some View{
         NavigationStack{
             List{
-                Button{create=true;name=""}label:{Label("Créer une playlist",systemImage:"plus.circle.fill")}
+                Section {
+                    Button { lyra.select(2) } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label("Créer avec mes MP3", systemImage: "sparkles").font(.headline)
+                            Text("Décris ton envie, puis ajuste la sélection.").font(.footnote).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                    }.listRowBackground(mint.opacity(0.10))
+                    Button { create = true } label: { Label("Choisir les titres moi-même", systemImage: "plus.circle.fill") }
+                }
                 Picker("Filtre",selection:$kind){forKind("Toutes");forKind("Perso");forKind("Dossier");forKind("Lyra");forKind("Site")}.pickerStyle(.segmented)
-                if rows.isEmpty {Text("Retrouve tes listes ici après l’import depuis Bibliothèque.").foregroundStyle(.secondary)}
+                if rows.isEmpty {Text("Aucune playlist ici. Crée ta première liste ou change le filtre.").foregroundStyle(.secondary)}
                 ForEach(rows){p in ListLink(p:p)}
             }.navigationTitle("Playlists").searchable(text:$q,prompt:"Filtrer les playlists")
-            .alert("Nouvelle playlist",isPresented:$create){
-                TextField("Nom",text:$name)
-                Button("Créer"){lib.update(Playlist(name:name,trackIds:[]))}.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty)
-                Button("Annuler",role:.cancel){}
+            .sheet(isPresented: $create) {
+                TrackPicker(existing: [], creating: true) { _ in q = ""; kind = "Toutes" }
             }
         }
     }
@@ -83,7 +86,14 @@ struct Detail:View{
                 if !isMix{Button("Supprimer",role:.destructive){deleting=true}}
             }label:{Image(systemName:"ellipsis.circle")}
         }
-        .sheet(isPresented:$adding){AddSongs(initial:p)}
+        .sheet(isPresented: $adding) {
+            TrackPicker(existing: p.trackIds) { ids in
+                var copy = p
+                var used = Set(copy.trackIds)
+                copy.trackIds += ids.filter { used.insert($0).inserted }
+                lib.update(copy)
+            }
+        }
         .alert(isMix ? "Enregistrer le mix":"Renommer",isPresented:$naming){
             TextField("Nom",text:$name)
             Button("Enregistrer"){
@@ -99,30 +109,100 @@ struct Detail:View{
     func remove(_ set:IndexSet){var copy=p;copy.trackIds.remove(atOffsets:set);lib.update(copy)}
     func move(_ set:IndexSet,_ to:Int){var copy=p;copy.trackIds.move(fromOffsets:set,toOffset:to);lib.update(copy)}
 }
-struct AddSongs:View{
-    @EnvironmentObject var lib:Library
-    @Environment(\.dismiss) var dismiss
-    var initial:Playlist
-    @State var q=""
-    @State var ids=[String]()
-    var body:some View{
-        NavigationStack{
-            List(lib.db.tracks.filter{$0.matches(q)}){song in
-                Button{
-                    if ids.contains(song.id){ids.removeAll{$0==song.id}}
-                    else{ids.append(song.id)}
-                }label:{
-                    HStack{Image(systemName:initial.trackIds.contains(song.id)||ids.contains(song.id) ? "checkmark.circle.fill":"circle")
-                        Text(song.display);Spacer();Text(song.artist).font(.caption).foregroundStyle(.secondary)}
-                }.disabled(initial.trackIds.contains(song.id))
-            }.navigationTitle("Ajouter des titres").searchable(text:$q)
-            .toolbar{
-                ToolbarItem(placement:.cancellationAction){Button("Annuler"){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button("Ajouter (\(ids.count))"){var copy=initial;copy.trackIds+=ids;lib.update(copy);dismiss()}}
+struct TrackPicker: View {
+    @EnvironmentObject var lib: Library
+    @Environment(\.dismiss) private var dismiss
+    var existing: [String]
+    var localOnly = false
+    var creating = false
+    var completion: ([String]) -> Void = { _ in }
+    @State private var name = ""
+    @State private var query = ""
+    @State private var filter = 0
+    @State private var ordered: [String] = []
+    @State private var selected = Set<String>()
+    @State private var failed = false
+    private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var visible: [Song] {
+        lib.db.tracks.filter { song in
+            (!localOnly || song.file != nil) && (filter != 1 || song.favorite)
+                && (filter != 2 || song.file != nil) && song.matches(query)
+        }
+    }
+
+    var body: some View {
+        let rows = visible
+        let blocked = Set(existing)
+        let allowed = rows.filter { !blocked.contains($0.id) && !selected.contains($0.id) }
+        return NavigationStack {
+            List {
+                if creating {
+                    Section {
+                        TextField("Nom de la playlist", text: $name)
+                    } footer: {
+                        Text(ordered.isEmpty ? "Sélectionne les morceaux à ajouter ou crée une liste vide." : "\(ordered.count) titres sélectionnés")
+                    }
+                }
+                Section {
+                    Picker("Afficher", selection: $filter) {
+                        Text("Tous").tag(0)
+                        Text("Favoris").tag(1)
+                        if !localOnly { Text("Hors ligne").tag(2) }
+                    }.pickerStyle(.segmented)
+                    HStack {
+                        Button("Tout sélectionner (\(allowed.count))") {
+                            for song in allowed where selected.insert(song.id).inserted { ordered.append(song.id) }
+                        }.disabled(allowed.isEmpty)
+                        Spacer()
+                        Button("Vider") { ordered.removeAll(); selected.removeAll() }.disabled(ordered.isEmpty)
+                    }.font(.subheadline).buttonStyle(.borderless)
+                }
+                if rows.isEmpty { Text("Aucun titre dans cette sélection.").foregroundStyle(.secondary) }
+                ForEach(rows) { song in
+                    let added = blocked.contains(song.id)
+                    let checked = added || selected.contains(song.id)
+                    Button {
+                        if selected.remove(song.id) != nil { ordered.removeAll { $0 == song.id } }
+                        else { selected.insert(song.id); ordered.append(song.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                .font(.title3).foregroundStyle(checked ? mint : Color.gray)
+                            Art(t: song, size: 38)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(song.display).foregroundStyle(.primary).lineLimit(1)
+                                Text(added ? "Déjà dans la liste" : [song.artist, song.file == nil ? "En ligne ou à relier" : clock(song.duration)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(added)
+                        .accessibilityValue(checked ? "Sélectionné" : "Non sélectionné")
+                }
             }
+            .navigationTitle(creating ? "Nouvelle playlist" : "Ajouter des titres")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "Titre, album ou artiste")
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button((creating ? "Créer" : "Ajouter") + " (\(ordered.count))") {
+                        if creating {
+                            guard lib.insertNew(Playlist(name: title, trackIds: ordered)) else { failed = true; return }
+                        }
+                        completion(ordered)
+                        dismiss()
+                    }.disabled(creating ? title.isEmpty : ordered.isEmpty)
+                }
+            }
+            .alert("Enregistrement impossible", isPresented: $failed) {
+                Button("OK") { lib.notice = nil }
+            } message: { Text(lib.notice ?? "Vérifie l’espace libre sur ton iPhone.") }
         }
     }
 }
+
 struct Artists:View{
     @EnvironmentObject var lib:Library
     @State var albums=false
@@ -146,80 +226,5 @@ struct History:View{
     var body:some View {
         let songs=lib.player.recent.compactMap{lib.song($0)}
         List{if songs.isEmpty{Text("Ton historique s’affichera ici.")}else{StartButtons(items:songs);SongRows(items:songs)}}.navigationTitle("Écoutes récentes")
-    }
-}
-struct ForYou:View{
-    @EnvironmentObject var lib:Library
-    @State var q=""
-    @State var name=""
-    @State var note=""
-    @State var ids=[String]()
-    @State var saving=false
-    @State var pending=false
-    @State var model=0
-    @AppStorage("hidden") var hidden=""
-    var body:some View{
-        NavigationStack{
-            List{
-                Section{
-                    TextField("Ex. 15 titres de rap français",text:$q,axis:.vertical).lineLimit(1...4).disabled(pending)
-                    ScrollView(.horizontal,showsIndicators:false){
-                        HStack{
-                            ForEach(["Musica italiana anni 90","Mes favoris","Pour faire du sport","Piano per studiare"],id:\.self){s in
-                                Button(s){q=s}.font(.caption).buttonStyle(.bordered).disabled(pending)
-                            }
-                        }
-                    }
-                    Picker("Assistant",selection:$model){
-                        Text("Sur l’iPhone").tag(0)
-                        if lib.pc != nil{Text("Ollama sur mon PC").tag(1)}
-                        Text("Mots-clés hors ligne").tag(2)
-                    }.disabled(pending)
-                    Button{generate()}label:{
-                        HStack{if pending{ProgressView()}else{Image(systemName:"sparkles")};Text(pending ? "Sélection en cours…":"Créer avec mes MP3").bold()}
-                    }.disabled(pending||q.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty||lib.available.isEmpty)
-                    if !note.isEmpty{Text(note).font(.caption).foregroundStyle(.secondary)}
-                }header:{Text("Ta playlist · Français ou italien")}footer:{
-                    if lib.available.isEmpty{Text("Ajoute d’abord des MP3 dans Bibliothèque.")}
-                    else{Text(model==1 ? "Seule ta demande est transmise à Ollama sur le PC associé.":"L’IA Apple est utilisée si elle est disponible. La recherche par mots-clés fonctionne aussi hors ligne.")}
-                }
-                let results=ids.compactMap{lib.song($0)}
-                if !results.isEmpty{
-                    Section("Ta sélection"){
-                        StartButtons(items:results)
-                        Button("Enregistrer la playlist"){name=String(q.prefix(80));saving=true}
-                        SongRows(items:results)
-                    }
-                }
-                NavigationLink("Écoutes récentes"){History()}
-                let mixes=lib.mixes.filter{!hidden.split(separator:"\n").contains(Substring($0.id))}
-                if !mixes.isEmpty{Section("Mixes de la bibliothèque"){ForEach(mixes){m in ListLink(p:m)}}}
-            }.navigationTitle("Pour toi").scrollDismissesKeyboard(.interactively)
-            .alert("Enregistrer la playlist",isPresented:$saving){
-                TextField("Nom",text:$name)
-                Button("Enregistrer"){lib.update(Playlist(name:name,trackIds:ids));note="Enregistrée dans Playlists."}.disabled(name.isEmpty)
-                Button("Annuler",role:.cancel){}
-            }
-        }
-    }
-    func generate(){
-        pending=true;note="";ids=[]
-        Task{
-            defer{pending=false}
-            var hints=""
-            if model==1,let pc=lib.pc{
-                hints=(try? await pc.ask(q)) ?? ""
-            }else if model==0{
-                #if canImport(FoundationModels)
-                if #available(iOS 26.0,*),SystemLanguageModel.default.isAvailable{
-                    let assistant=LanguageModelSession(instructions:"Analyse la demande musicale française ou italienne. Donne seulement 15 noms d’artistes, genres ou mots-clés pour une recherche locale. Respecte les exclusions.")
-                    hints=(try? await assistant.respond(to:q).content) ?? ""
-                }
-                #endif
-            }
-            ids=lib.selection(q,hints:hints).map{$0.id}
-            let mode=hints.isEmpty ? "Mots-clés hors ligne":model==1 ? "Ollama":"IA sur l’iPhone"
-            note=mode+" · "+(ids.isEmpty ? "Aucun titre trouvé. Essaie un artiste présent sur l’iPhone.":"\(ids.count) titres")
-        }
     }
 }

@@ -15,6 +15,7 @@ let ink=Color(red:0.05,green:0.05,blue:0.065)
 struct RootView:View {
     @EnvironmentObject var lib:Library
     @StateObject private var lyra=LyraSession()
+    @StateObject private var draft = PlaylistDraft()
     @Environment(\.scenePhase) private var phase
     var body:some View {
         VStack(spacing:0){
@@ -56,8 +57,10 @@ struct RootView:View {
             }.padding(.top,7).padding(.bottom,5)
         }.background(ink.ignoresSafeArea())
         .environmentObject(lyra)
-        .onAppear{lyra.attach(lib.player)}
+        .environmentObject(draft)
+        .onAppear{lyra.attach(lib.player);lib.player.touch.foreground = phase == .active}
         .onChange(of:phase){newPhase in
+            lib.player.touch.foreground = newPhase == .active
             if newPhase != .background {lyra.refreshPlayback()}else{lib.player.checkpoint()}
         }
         .task(id:lyra.webView != nil && phase == .active) {
@@ -75,85 +78,154 @@ struct RootView:View {
         Button{lyra.select(i)}label:{
             VStack(spacing:4){Image(systemName:symbol).font(.title3);Text(name).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.82)}
                 .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle()).foregroundStyle(lyra.tab==i ? mint:Color.gray)
-        }
+        }.accessibilityAddTraits(lyra.tab == i ? .isSelected : [])
     }
 }
 enum ImportMode {case music,directory,backup}
-struct Home:View{
-    @EnvironmentObject var lib:Library
-    @State var mode:ImportMode = .music
-    @State var importing=false
-    @State var q=""
-    @State var filter=0
-    @State var sort=0
-    var types:[UTType]{switch mode{case .music:return [.audio,.mp3,.mpeg4Audio];case .directory:return [.folder];case .backup:return [.data]}}
-    var rows:[Song]{
-        let base:[Song]
-        switch filter{
-        case 1:base=lib.available
-        case 2:base=lib.db.tracks.filter{$0.favorite}
-        case 3:base=lib.db.tracks.filter{!$0.playable}
-        default:base=lib.db.tracks
+struct Home: View {
+    @EnvironmentObject var lib: Library
+    @EnvironmentObject var lyra: LyraSession
+    @State private var mode: ImportMode = .music
+    @State private var importing = false
+    @SceneStorage("home.filter") private var filter = 0
+    @SceneStorage("home.sort") private var sort = 0
+    @State private var q = ""
+    var types: [UTType] {
+        switch mode {
+        case .music: return [.audio, .mp3, .mpeg4Audio]
+        case .directory: return [.folder]
+        case .backup: return [.data]
         }
-        let items=base.filter{$0.matches(q)}
-        if sort==2{return Array(items.reversed())}
-        return items.sorted{(sort==0 ? $0.display:$0.artist+$0.display).localizedStandardCompare(sort==0 ? $1.display:$1.artist+$1.display) == .orderedAscending}
     }
-    func pick(_ type:ImportMode){mode=type;importing=true}
-    var body:some View {
-        NavigationStack{
-            List{
-                Section{
-                    HStack{
-                        Image(systemName:"waveform").font(.title2.bold()).foregroundStyle(mint)
-                        VStack(alignment:.leading,spacing:4){
-                            Text("\(lib.available.count) titres hors ligne").font(.headline)
-                            Text("\(lib.db.playlists.count) playlists · sur cet iPhone").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        NavigationLink(destination:Preferences()){Image(systemName:"slider.horizontal.3")}.fixedSize().accessibilityLabel("Réglages")
-                    }.padding(.vertical,4)
-                }.listRowBackground(mint.opacity(0.10))
-                Section{
-                    StudioButton()
-                    Menu{
-                        Button("Fichiers audio"){pick(.music)}
-                        Button("Dossier et sous-dossiers"){pick(.directory)}
-                    }label:{Label("Ajouter de la musique",systemImage:"plus.circle.fill")}
-                    NavigationLink{PCView()}label:{Label("Depuis mon PC",systemImage:"desktopcomputer")}
-                    Button{pick(.backup)}label:{Label("Importer mes listes du site ou Lyra",systemImage:"square.and.arrow.down")}
-                }footer:{
-                    if lib.db.tracks.isEmpty{Text("Sélectionne les deux fichiers JSON du site, puis ajoute tes MP3. Les listes et la musique restent sur ton iPhone.")}
-                }.disabled(lib.busy)
-                if !lib.db.tracks.isEmpty {
-                    Section{
-                        Picker("Titres",selection:$filter){
-                            Text("Tous").tag(0);Text("Hors ligne").tag(1);Text("Favoris").tag(2);Text("À relier").tag(3)
-                        }.pickerStyle(.segmented)
-                        let items=rows
-                        if !items.isEmpty{
-                            HStack{
-                                StartButtons(items:items)
-                                Spacer()
-                                Menu{
-                                    Picker("Tri",selection:$sort){Text("Titre").tag(0);Text("Artiste").tag(1);Text("Ajouts récents").tag(2)}
-                                }label:{Image(systemName:"arrow.up.arrow.down").padding(8)}.accessibilityLabel("Trier")
-                            }.buttonStyle(.borderless)
-                            SongRows(items:items)
-                        }else{Text("Aucun titre dans cette sélection.").foregroundStyle(.secondary)}
-                    }
+    var rows: [Song] {
+        let base: [Song]
+        switch filter {
+        case 1: base = lib.available
+        case 2: base = lib.db.tracks.filter { $0.favorite }
+        case 3: base = lib.db.tracks.filter { !$0.playable }
+        default: base = lib.db.tracks
+        }
+        let items = base.filter { $0.matches(q) }
+        if sort == 2 { return Array(items.reversed()) }
+        return items.sorted {
+            (sort == 0 ? $0.display : $0.artist + $0.display)
+                .localizedStandardCompare(sort == 0 ? $1.display : $1.artist + $1.display) == .orderedAscending
+        }
+    }
+    func pick(_ type: ImportMode) { mode = type; importing = true }
+    var body: some View {
+        NavigationStack {
+            List {
+                if q.isEmpty {
+                    if lib.available.isEmpty { welcome }
+                    else { shortcuts }
                 }
-            }.navigationTitle("Auralis").scrollContentBackground(.hidden).background(ink)
-            .searchable(text:$q,prompt:"Titre, artiste ou album")
-            .fileImporter(isPresented:$importing,allowedContentTypes:types,allowsMultipleSelection:mode != .directory){result in
+                if !lib.db.tracks.isEmpty { libraryRows }
+                Section("Bibliothèque") {
+                    NavigationLink { PCView() } label: { Label("Depuis mon PC", systemImage: "desktopcomputer") }
+                    Button { pick(.backup) } label: {
+                        Label("Importer des listes du site ou de Lyra", systemImage: "square.and.arrow.down")
+                    }.disabled(lib.busy)
+                }
+            }
+            .navigationTitle("Auralis").scrollContentBackground(.hidden).background(ink)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    addMenu
+                    Menu {
+                        NavigationLink { Preferences() } label: { Label("Réglages", systemImage: "gearshape") }
+                        NavigationLink { Artists() } label: { Label("Artistes et albums", systemImage: "person.2") }
+                        NavigationLink { History() } label: { Label("Écoutes récentes", systemImage: "clock") }
+                    } label: { Label("Parcourir et régler", systemImage: "ellipsis.circle") }
+                }
+            }
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titre, artiste ou album")
+            .scrollDismissesKeyboard(.interactively)
+            .fileImporter(isPresented: $importing, allowedContentTypes: types, allowsMultipleSelection: mode != .directory) { result in
                 switch result {
-                case .success(let urls):lib.loadFiles(urls)
-                case .failure(let e):lib.notice=e.localizedDescription
+                case .success(let urls):
+                    if mode != .backup { q = ""; filter = 0; sort = 2 }
+                    lib.loadFiles(urls)
+                case .failure(let e): lib.notice = e.localizedDescription
                 }
             }
         }
     }
+    private var addMenu: some View {
+        Menu {
+            Button { pick(.music) } label: { Label("Fichiers audio", systemImage: "music.note") }
+            Button { pick(.directory) } label: { Label("Dossier et sous-dossiers", systemImage: "folder") }
+            NavigationLink { PCView() } label: { Label("Depuis mon PC", systemImage: "desktopcomputer") }
+            Button { pick(.backup) } label: { Label("Playlists du site ou de Lyra", systemImage: "list.bullet") }
+        } label: { Label("Ajouter", systemImage: "plus.circle.fill") }.disabled(lib.busy)
+    }
+    private var welcome: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 14) {
+                Image(systemName: "waveform").font(.largeTitle).foregroundStyle(mint)
+                Text("Tes MP3, même hors ligne").font(.title2.bold())
+                Text("Choisis tes morceaux ou importe un dossier entier. Auralis garde une copie sur cet iPhone.")
+                    .foregroundStyle(.secondary).font(.subheadline)
+                Button { pick(.music) } label: {
+                    Label("Ajouter mes MP3", systemImage: "plus").font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.borderedProminent).tint(mint).foregroundStyle(ink)
+                Button { pick(.directory) } label: {
+                    Label("Choisir un dossier", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 36)
+                }.buttonStyle(.bordered)
+            }.disabled(lib.busy).padding(.vertical, 12)
+                .listRowBackground(LinearGradient(colors: [mint.opacity(0.17), Color.indigo.opacity(0.14)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+            StudioButton()
+        }
+    }
+    private var shortcuts: some View {
+        Section {
+            Button { lyra.select(2) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "sparkles").font(.title2.bold())
+                        .frame(width: 46, height: 46).background(mint.opacity(0.12), in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Créer une playlist").font(.headline).foregroundStyle(.white)
+                        Text("\(lib.available.count) titres hors ligne · \(lib.db.playlists.count) playlists")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }.foregroundStyle(mint).padding(.vertical, 7).contentShape(Rectangle())
+            }.listRowBackground(LinearGradient(colors: [mint.opacity(0.14), Color.indigo.opacity(0.16)],
+                                               startPoint: .leading, endPoint: .trailing))
+            StudioButton()
+        }
+    }
+    private var libraryRows: some View {
+        let items = rows
+        return Section {
+            Picker("Titres", selection: $filter) {
+                Text("Tous").tag(0); Text("Hors ligne").tag(1)
+                Text("Favoris").tag(2); Text("À relier").tag(3)
+            }.pickerStyle(.segmented)
+            if !items.isEmpty {
+                HStack {
+                    StartButtons(items: items)
+                    Spacer()
+                    Menu {
+                        Picker("Tri", selection: $sort) {
+                            Text("Titre").tag(0); Text("Artiste").tag(1); Text("Ajouts récents").tag(2)
+                        }
+                    } label: { Image(systemName: "arrow.up.arrow.down").padding(8) }
+                        .accessibilityLabel("Trier")
+                }.buttonStyle(.borderless)
+                SongRows(items: items)
+            } else {
+                Text(filter == 2 ? "Touche le cœur d’un morceau pour le retrouver ici." : "Aucun titre dans cette sélection.")
+                    .foregroundStyle(.secondary)
+                Button("Afficher tous les titres") { q = ""; filter = 0 }
+            }
+        }
+    }
 }
+
 struct Preferences:View{
     @EnvironmentObject var lib:Library
     @AppStorage("seconds") var seconds=10.0
@@ -165,6 +237,7 @@ struct Preferences:View{
                 HStack{Text("Fondu maximal");Spacer();Text("\(Int(seconds)) s").monospacedDigit()}
                 Slider(value:$seconds,in:2...10,step:1)
             }footer:{Text("Entre deux fichiers locaux, Automix adapte le fondu à la durée des titres et au tempo lorsqu’il est détecté.")}
+            Section { TouchControls(touch: lib.player.touch) }
             LyricsPreferences()
             Section("Bibliothèque"){
                 Button("Réafficher les playlists et mixes masqués"){hidden=""}.disabled(hidden.isEmpty)
@@ -174,7 +247,7 @@ struct Preferences:View{
                     ShareLink(item:url){Label("Exporter mes listes et favoris",systemImage:"square.and.arrow.up")}
                 }
             }
-            Section{Text("Auralis 4.1 · iPhone").font(.headline)
+            Section{Text("Auralis 5.1 · iPhone").font(.headline)
                 Text("Tes MP3 restent en local. L’export des listes ne contient pas les fichiers audio. Lyra se connecte à son site quand tu ouvres son onglet. Tes listes locales restent sur cet iPhone.").font(.footnote)
             }
         }.navigationTitle("Réglages")
