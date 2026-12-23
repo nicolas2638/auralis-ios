@@ -1,0 +1,48 @@
+name: Auralis 5.3 - validation
+on:
+  push:
+    branches:
+      - auralis-5.3-multiplatform
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: which xcodegen || brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Compile unsigned iOS app
+        run: |
+          xcodebuild -project Auralis.xcodeproj -scheme Auralis -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Auralis.app Payload/
+          zip -qr Auralis-5.3-preview-unsigned.ipa Payload
+          unzip -t Auralis-5.3-preview-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-5.3-iOS-preview-unsigned
+          path: Auralis-5.3-preview-unsigned.ipa
+          retention-days: 7
+  windows-companion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+      - run: go test ./...
+      - run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o Auralis-PC-5.3-preview.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-5.3-Windows-companion-preview
+          path: Companion/Auralis-PC-5.3-preview.exe
+          retention-days: 7
