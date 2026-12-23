@@ -11,7 +11,7 @@
 2. Recherche en ligne : une plateforme sélectionnée ou « Toutes » ; résultats dédupliqués et source affichée.
 3. Playlists : sections « Toutes », « Plateformes » et « MP3 locaux » ; rafraîchissement des listes distantes selon API.
 4. Playlists MP3 : choix et stockage local d'une image de couverture ; sauvegarde et restauration des métadonnées.
-5. Conserver les fonctions existantes : MP3 hors ligne, lecteur, automix, paroles, widgets lorsqu'ils existent.
+7. Conserver les fonctions existantes : MP3 hors ligne, lecteur, automix, paroles, widgets lorsqu'ils existent.
 
 ## Contraintes techniques et de sécurité
 - OAuth 2.0 avec PKCE lorsque pris en charge ; ne jamais demander le mot de passe d'une plateforme dans Auralis.
