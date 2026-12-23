@@ -39,6 +39,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
+      - name: Resolve Go module checksums
+        run: go mod tidy
       - run: go test ./...
       - run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o Auralis-PC-5.3-preview.exe .
       - uses: actions/upload-artifact@v4
